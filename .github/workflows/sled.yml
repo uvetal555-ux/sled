@@ -1,0 +1,166 @@
+name: sled
+# Every release of Smooth, with our changes merged into it, becomes a release of Sled. The same happens
+# after a push to `sled`. If the merge or a test fails there is no release: running copies keep the
+# version they have, and an issue says what to do.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 */6 * * *"
+  push:
+    branches: [sled]
+    paths: ["crates/**", "Cargo.*", ".cargo/**", ".github/workflows/sled.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sled
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: fursonek/smooth
+
+jobs:
+  plan:
+    if: github.repository == 'uvetal555-ux/sled' && github.ref == 'refs/heads/sled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      base: ${{ steps.plan.outputs.base }}
+      source: ${{ steps.plan.outputs.source }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
+          major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+          source=$(gh api "repos/$UPSTREAM/commits/$tag" --jq .sha)
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | {tag_name, body}' | jq -s . > ours.json
+          # What a release was made of is written in its notes.
+          build=true
+          if jq -e --arg made "sled@$GITHUB_SHA smooth@$source" 'any(.[]; .body // "" | contains($made))' ours.json > /dev/null; then build=false; fi
+          # 0.5.2 of Smooth becomes 0.5.2001, 0.5.2002 and so on: always newer than the last one, and
+          # always older than what comes from the next version of Smooth.
+          last=$(jq -r '.[].tag_name' ours.json | sed -nE "s/^v$major\.$minor\.([0-9]+)$/\1/p" | awk -v p="$patch" 'int($1 / 1000) == p && $1 % 1000 > n {n = $1 % 1000} END {print n + 0}')
+          test "$last" -lt 999
+          version="$major.$minor.$((patch * 1000 + last + 1))"
+          echo "Smooth $tag ($source) → Sled $version, build: $build" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "build=$build" "base=${tag#v}" "source=$source" "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+      SOURCE: ${{ needs.plan.outputs.source }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Merge the release of Smooth
+        run: |
+          git config user.name sled
+          git config user.email sled@users.noreply.github.com
+          git config core.autocrlf false
+          git fetch --no-tags "https://github.com/$UPSTREAM.git" "$SOURCE"
+          git merge --no-edit "$SOURCE" || { git diff --name-only --diff-filter=U; echo "::error::Smooth $BASE and our changes touch the same lines"; exit 1; }
+      - name: Still ours
+        run: |
+          grep -q 'pub const REPO: &str = "uvetal555-ux/sled"' crates/core/src/release.rs
+          grep -q 'pub const APP: &str = "Sled"' crates/core/src/lib.rs
+          grep -qx "version = \"$BASE\"" Cargo.toml
+      - run: rustup update stable --no-self-update && rustup default stable
+      - name: Give it its version
+        run: |
+          sed -i "s/^version = \"$BASE\"$/version = \"$VERSION\"/" Cargo.toml
+          cargo update --workspace
+          # Nothing but our own version may differ from what was tested.
+          test -z "$(git diff -U0 Cargo.lock | grep '^[-+][^-+]' | grep -vE '^[-+]version = "('"${BASE//./\\.}|${VERSION//./\\.}"')"$')"
+      - run: cargo test --workspace --locked
+      - name: Texts without a translation
+        continue-on-error: true
+        run: cargo test --locked -p smooth-core --test russian -- --ignored
+      - run: cargo build --release --locked -p smooth-shell
+      - name: It says what it should
+        run: test "$(target/release/sled.exe --version | tr -d '\r')" = "Sled $VERSION"
+      - name: Everything the release needs
+        run: |
+          mkdir out
+          cp target/release/sled.exe out/
+          # The GPL asks for the source of exactly this program.
+          git add Cargo.toml Cargo.lock
+          git archive --prefix="sled-$VERSION/" -o "out/sled-$VERSION-source.zip" "$(git write-tree)"
+          awk -v v="$BASE" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > out/smooth.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sled
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BASE: ${{ needs.plan.outputs.base }}
+      SOURCE: ${{ needs.plan.outputs.source }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sled
+          path: out
+      - name: Publish
+        run: |
+          set -euo pipefail
+          # Something newer may have been pushed in the meantime. Its own run will publish it.
+          test "$(gh api "repos/$GH_REPO/commits/sled" --jq .sha)" = "$GITHUB_SHA" || { echo "::notice::There is a newer commit"; exit 0; }
+          {
+            awk '/^## /{n++; next} n == 1' SLED.md
+            echo
+            echo "## Smooth $BASE"
+            cat out/smooth.md
+            echo
+            echo "<!-- sled@$GITHUB_SHA smooth@$SOURCE -->"
+          } > notes.md
+          # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
+          gh release create "v$VERSION" out/sled.exe "out/sled-$VERSION-source.zip" --target "$GITHUB_SHA" --latest --title "Sled $VERSION" --notes-file notes.md
+
+  report:
+    needs: [plan, build, publish]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Не удалось собрать Sled на Smooth ${{ needs.plan.outputs.base }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          set -euo pipefail
+          open=$(gh issue list --state open --limit 100 --json title,number | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -1)
+          if [ -z "$open" ]; then
+            gh issue create --title "$TITLE" --body "Релиз не вышел, у пользователей остаётся прежняя версия. Журнал: $RUN"
+          fi
