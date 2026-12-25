@@ -25,8 +25,18 @@ fn complete_catalogue() {
     let mut keys = std::collections::HashSet::new();
     for line in include_str!("../src/ru.txt").lines() {
         let (key, value) = line.split_once(" = ").unwrap();
-        assert!(keys.insert(key) && !value.trim().is_empty() && known(key), "{key}");
+        assert!(keys.insert(key) && !value.trim().is_empty(), "{key}");
         assert_eq!(key.matches("{}").count(), value.matches("{}").count(), "{key}");
     }
-    assert_eq!(keys.len(), include_str!("../src/pl.txt").lines().count());
+}
+
+/// Smooth may add texts at any time. Until they are translated they appear in English, which is
+/// no reason to hold back a release: this runs only where somebody can do something about it.
+#[test]
+#[ignore = "only for our own changes, not for a merge with a new version of Smooth"]
+fn nothing_left_to_translate() {
+    let keys = |s: &'static str| s.lines().filter_map(|l| l.split_once(" = ")).map(|l| l.0).collect::<std::collections::BTreeSet<_>>();
+    let (ru, pl) = (keys(include_str!("../src/ru.txt")), keys(include_str!("../src/pl.txt")));
+    let (missing, stale): (Vec<_>, Vec<_>) = (pl.difference(&ru).collect(), ru.difference(&pl).collect());
+    assert!(missing.is_empty() && stale.is_empty(), "missing: {missing:#?}\nno longer used: {stale:#?}");
 }

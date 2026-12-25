@@ -23,4 +23,6 @@ pub mod usage;
 pub use smooth_shapes::{color, geom, rect, Rect};
 
 /// The one place the product name lives.
-pub const APP: &str = "Smooth";
+pub const APP: &str = "Sled";
+/// The program this is a fork of. Its texts name it, and `tr` puts our name in its place.
+pub const ORIGIN: &str = "Smooth";

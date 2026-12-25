@@ -37,17 +37,31 @@ fn table(lang: Lang) -> &'static Table {
         Lang::Pl => (&PL, include_str!("pl.txt")),
         _ => unreachable!(),
     };
-    cache.get_or_init(|| data.lines().filter_map(|l| l.split_once(" = ")).collect())
+    cache.get_or_init(|| data.lines().filter_map(|l| l.split_once(" = ")).map(|(en, s)| (en, ours(s))).collect())
+}
+/// The texts come from the program this is a fork of. Changing its name here, and not in every text,
+/// lets its changes to them be merged without conflicts.
+fn ours(s: &'static str) -> &'static str {
+    if s.contains(crate::ORIGIN) {
+        s.replace(crate::ORIGIN, crate::APP).leak()
+    } else {
+        s
+    }
+}
+/// The English texts that name the program.
+fn named() -> &'static Table {
+    static EN: OnceLock<Table> = OnceLock::new();
+    EN.get_or_init(|| table(Lang::Pl).keys().filter(|en| en.contains(crate::ORIGIN)).map(|en| (*en, ours(en))).collect())
 }
 
 pub fn tr(en: &'static str) -> &'static str {
     match language() {
         lang @ (Lang::Pl | Lang::Ru) => table(lang).get(en).copied().unwrap_or(en),
-        _ => en,
+        _ => named().get(en).copied().unwrap_or(en),
     }
 }
 pub fn known(en: &str) -> bool {
-    table(Lang::Pl).contains_key(en) && table(Lang::Ru).contains_key(en)
+    table(Lang::Pl).contains_key(en)
 }
 
 /// Russian forms are keyed by the singular English label. Callers supply Polish forms: `plural(5, "app", "apps", ["aplikacja", "aplikacje", "aplikacji"])`.
@@ -143,6 +157,14 @@ pub fn long_date(d: crate::date::Date) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn texts_name_the_fork() {
+        for t in [table(Lang::Ru), table(Lang::Pl), named()] {
+            assert!(t.values().any(|s| s.contains(crate::APP)));
+            assert!(t.values().all(|s| !s.contains(crate::ORIGIN)));
+        }
+        assert_eq!(named()["Update Smooth"], "Update Sled");
+    }
     #[test]
     fn plurals_and_dates() {
         let p = ["plik", "pliki", "plików"];
