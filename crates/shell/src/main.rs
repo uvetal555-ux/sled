@@ -12,6 +12,7 @@ mod layout;
 mod origin;
 mod overlay;
 mod pick;
+mod recall;
 mod render;
 mod search;
 mod state;
@@ -20,6 +21,7 @@ mod take;
 mod ui;
 mod uia;
 mod update;
+mod vault;
 mod views;
 mod win;
 

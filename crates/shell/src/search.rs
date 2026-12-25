@@ -158,6 +158,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             }
         }
     }
+    v.extend(crate::recall::hits(st, q));
     if let Some(u) = search::as_url(q) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }

@@ -34,7 +34,17 @@ pub fn adopt() {
 fn take_over(from: &Path, to: &Path) -> std::io::Result<()> {
     let part = to.with_extension("part");
     let _ = std::fs::remove_dir_all(&part);
-    copy(from, &part, &NOT_OURS).and_then(|_| std::fs::rename(&part, to)).inspect_err(|_| drop(std::fs::remove_dir_all(&part)))
+    copy(from, &part, &NOT_OURS).and_then(|_| move_pictures(&part.join("stash.json"), from, to)).and_then(|_| std::fs::rename(&part, to)).inspect_err(|_| drop(std::fs::remove_dir_all(&part)))
+}
+/// What was copied names its pictures with the whole path. They have come along, so it should name ours.
+fn move_pictures(list: &Path, from: &Path, to: &Path) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(list) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        text => text?,
+    };
+    // As it is written inside the quotes of a JSON file.
+    let written = |p: &Path| p.join("stash").join("").to_string_lossy().replace('\\', r"\\");
+    std::fs::write(list, text.replace(&written(from), &written(to)))
 }
 fn copy(from: &Path, to: &Path, without: &[&str]) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
@@ -152,9 +162,13 @@ mod tests {
         for f in ["config.toml", "stash.json", "stash/1.png", "update.json", "taskbar.txt"] {
             std::fs::write(from.join(f), f).unwrap();
         }
+        let picture = |home: &Path| vec![home.join("stash").join("1.png"), "C:\\Smooth\\stash.png".into()];
+        smooth_core::store::save(&from.join("stash.json"), &picture(&from)).unwrap();
         take_over(&from, &to).unwrap();
         assert_eq!(std::fs::read_to_string(to.join("stash/1.png")).unwrap(), "stash/1.png");
-        assert!(to.join("config.toml").exists() && to.join("stash.json").exists());
+        assert!(to.join("config.toml").exists());
+        assert_eq!(smooth_core::store::load::<Vec<std::path::PathBuf>>(&to.join("stash.json")), picture(&to));
+        assert_eq!(smooth_core::store::load::<Vec<std::path::PathBuf>>(&from.join("stash.json")), picture(&from));
         assert!(!to.join("update.json").exists() && !to.join("taskbar.txt").exists());
         assert!(from.join("update.json").exists() && !to.with_extension("part").exists());
         std::fs::remove_dir_all(dir).unwrap();
