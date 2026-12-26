@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::ffi::CStr;
 use std::path::Path;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use windows::core::*;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
@@ -90,6 +90,38 @@ fn ask(n: &UserNotification) -> Result<Note> {
     })
 }
 
+/// Size and time of the files Windows writes its list to. `None` when they cannot be seen.
+fn stamp() -> Option<[(u64, SystemTime); 2]> {
+    let dir = Path::new(&std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\Windows\Notifications");
+    let of = |name: &str| std::fs::metadata(dir.join(name)).and_then(|m| Ok((m.len(), m.modified()?)));
+    // Without a log everything is in the first file.
+    Some([of("wpndatabase.db").ok()?, of("wpndatabase.db-wal").unwrap_or((0, SystemTime::UNIX_EPOCH))])
+}
+/// Asking Windows for the list takes hundreds of calls to another process, whether or not anything is new in it.
+/// So it is asked when its files have changed, and rarely without a reason.
+#[derive(Default)]
+struct Gate {
+    stamp: Option<[(u64, SystemTime); 2]>,
+    /// How many more looks to take. The files and the answer do not change at the same moment.
+    more: u32,
+    idle: u32,
+}
+impl Gate {
+    const AFTER: u32 = 3;
+    /// Half a minute.
+    const RARELY: u32 = 20;
+    fn open(&mut self, now: Option<[(u64, SystemTime); 2]>, asked: bool) -> bool {
+        if asked || now.is_none() || now != self.stamp {
+            self.stamp = now;
+            self.more = Self::AFTER;
+        }
+        let open = self.more > 0 || self.idle + 1 >= Self::RARELY;
+        self.more = self.more.saturating_sub(1);
+        self.idle = if open { 0 } else { self.idle + 1 };
+        open
+    }
+}
+
 pub fn start(post: Post<Event>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     crate::util::thread("notifications", move || {
@@ -102,18 +134,25 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         // What there was at the last look, words or not.
         let (mut looked, mut late): (Vec<u32>, u32) = (vec![], 0);
         let mut seen: Option<HashSet<u32>> = None;
+        let mut gate = Gate::default();
         loop {
             // The change event only works for packaged apps, so look every now and then.
-            // One look costs well under a millisecond when nothing changed.
-            match rx.recv_timeout(Duration::from_millis(1500)) {
+            let asked = match rx.recv_timeout(Duration::from_millis(1500)) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
+                    true
                 }
                 Ok(Cmd::Clear) => {
                     let _ = l.ClearNotifications();
+                    true
                 }
-                Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Cmd::Look) => true,
+                // Something is not written down yet, or there was no answer at all so far.
+                Err(RecvTimeoutError::Timeout) => late > 0 || seen.is_none(),
                 Err(_) => break,
+            };
+            if !gate.open(stamp(), asked) {
+                continue;
             }
             if !allowed(l.GetAccessStatus()) {
                 continue;
@@ -147,4 +186,21 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn asks_only_when_something_may_have_changed() {
+        let at = |s| Some([(1, SystemTime::UNIX_EPOCH), (s, SystemTime::UNIX_EPOCH)]);
+        let mut g = Gate::default();
+        let mut looks = |stamp, asked, times: u32| (0..times).filter(|i| g.open(stamp, asked && *i == 0)).count();
+        assert_eq!(looks(at(1), false, 10), 3);
+        assert_eq!(looks(at(1), false, 100), 5);
+        assert_eq!(looks(at(2), false, 10), 3);
+        assert_eq!(looks(at(2), true, 10), 3);
+        // Files nobody can see say nothing, so it is as it was without them.
+        assert_eq!(looks(None, false, 10), 10);
+    }
 }
