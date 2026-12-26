@@ -51,7 +51,7 @@ mod tests {
     use super::*;
     use crate::search::{refresh, results};
     fn state() -> State {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         st.apps = vec![smooth_platform::apps::App { id: "harbour".into(), name: "Harbour".into(), ..Default::default() }];
         for n in 0..5 {

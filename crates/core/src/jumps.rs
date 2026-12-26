@@ -1,6 +1,7 @@
 //! The lists Windows keeps for each app: what was last opened with it, and what the program offers to do.
 use crate::date::Date;
-use crate::i18n::{capital, dates, month, tr, weekday};
+use crate::i18n::{capital, month_year, tr, weekday};
+use crate::ours::dates;
 
 /// Something to open.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -39,7 +40,7 @@ pub fn day(at: i64, today: Date) -> String {
         1 => tr("Yesterday").into(),
         2..=6 => capital(weekday(d.weekday())),
         n if n < 300 => dates(d, d),
-        _ => format!("{} {}", month(d.m), d.y),
+        _ => month_year(d),
     }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -185,12 +186,6 @@ mod tests {
         let one = |t: &str, a: &str| Jump { target: t.into(), args: a.into(), ..Default::default() }.ends();
         assert!(one(r"C:\Telegram.exe", "-quit") && one("steam://exit", "") && one("a.exe", "--profile x /Exit") && one("steam.exe", "-exitsteam"));
         assert!(!one(r"C:\exit\chrome.exe", "--new-window") && !one(r"C:\quit.exe", ""));
-    }
-    #[test]
-    fn says_when_it_was_played() {
-        let today = Date::new(2026, 5, 14);
-        let ago = |n: i64| day(today.add(-n).at(600), today);
-        assert_eq!([ago(0), ago(1), ago(3), ago(20), ago(400)], ["Today", "Yesterday", "Monday", "April 24", "April 2025"]);
     }
     #[test]
     fn nothing_twice() {

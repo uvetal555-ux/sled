@@ -210,7 +210,7 @@ mod tests {
     use smooth_core::jumps::Game;
 
     fn example(games: usize, recent: usize, tasks: usize) -> State {
-        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let j = Jump { title: "x".into(), target: r"C:\x".into(), ..Default::default() };
         let game = Game { cover: Some("x".into()), ..Default::default() };
         st.offers.insert("a".into(), Jumps { games: vec![game; games], recent: vec![j.clone(); recent], tasks: vec![j; tasks] });

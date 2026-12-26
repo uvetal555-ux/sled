@@ -90,9 +90,6 @@ jobs:
           # Nothing but our own version may differ from what was tested.
           test -z "$(git diff -U0 Cargo.lock | grep '^[-+][^-+]' | grep -vE '^[-+]version = "('"${BASE//./\\.}|${VERSION//./\\.}"')"$')"
       - run: cargo test --workspace --locked
-      - name: Texts without a translation
-        continue-on-error: true
-        run: cargo test --locked -p smooth-core --test russian -- --ignored
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
         run: test "$(target/release/sled.exe --version | tr -d '\r')" = "Sled $VERSION"

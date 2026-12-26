@@ -1,8 +1,9 @@
 //! What a week was like: the hours of each day, the programs, the music.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::date::hours;
-use smooth_core::i18n::{capital, dates, plural, tr, weekday, weekday_short};
+
+use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
+use smooth_core::ours::{dates, hours};
 use smooth_core::week::Recap;
 use smooth_core::{rect, Rect};
 
@@ -139,7 +140,7 @@ fn songs(ui: &mut Ui, mut a: Rect, r: &Recap) {
     }
     for s in r.songs.iter().take(LINES) {
         let mut q = a.cut_top(LINE);
-        let times = plural(s.plays as u64, "play", "plays", ["raz", "razy", "razy"]);
+        let times = plural(s.plays as u64, "play", "plays");
         let w = ui.p.measure(&times, 12.5, 400) + 4.0;
         ui.right(&times, q.cut_right(w), 12.5, 400, c.dim);
         q.cut_right(8.0);

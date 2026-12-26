@@ -1,6 +1,5 @@
 //! Living next to Smooth, the program this is a fork of: its settings are taken over once, and only one
 //! of the two may look after the taskbar.
-use smooth_core::config::Lang;
 use smooth_core::{i18n, APP, ORIGIN};
 use smooth_platform::util;
 use std::path::Path;
@@ -91,12 +90,12 @@ fn say(text: &str, kind: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
 }
 /// Not in the lists of texts: there the name of Smooth would become ours.
 fn question(starts: bool) -> String {
-    let (ask, start) = match i18n::language() {
-        Lang::Ru => (
+    let (ask, start) = match i18n::language_code() {
+        "ru" => (
             "Сейчас работает Smooth, а две панели одновременно мешают друг другу. Закрыть Smooth и запустить Sled?",
             "Smooth по-прежнему запускается вместе с Windows. Отключить это можно в Диспетчере задач, а Sled включается в его настройках.",
         ),
-        Lang::Pl => (
+        "pl" => (
             "Smooth jest uruchomiony, a dwa paski naraz przeszkadzają sobie nawzajem. Zamknąć Smooth i uruchomić Sled?",
             "Smooth nadal uruchamia się z systemem Windows. Możesz to wyłączyć w Menedżerze zadań, a Sled włączyć w jego ustawieniach.",
         ),
@@ -112,9 +111,9 @@ fn question(starts: bool) -> String {
     }
 }
 fn stuck() -> &'static str {
-    match i18n::language() {
-        Lang::Ru => "Smooth не закрылся. Закройте его сами и запустите Sled ещё раз.",
-        Lang::Pl => "Smooth się nie zamknął. Zamknij go samodzielnie i uruchom Sled ponownie.",
+    match i18n::language_code() {
+        "ru" => "Smooth не закрылся. Закройте его сами и запустите Sled ещё раз.",
+        "pl" => "Smooth się nie zamknął. Zamknij go samodzielnie i uruchom Sled ponownie.",
         _ => "Smooth did not close. Close it yourself and start Sled again.",
     }
 }

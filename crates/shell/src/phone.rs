@@ -7,8 +7,7 @@ use crate::state::*;
 use crate::vault;
 use crate::views::topic;
 use serde::{Deserialize, Serialize};
-use smooth_core::config::Lang;
-use smooth_core::i18n::{language, tr};
+use smooth_core::i18n::{language_code, tr};
 use smooth_core::phone::{self, brought, near, same_secret, way, Brought, Head, Print, Way, CELLS, HEAD, LARGEST, SIDE};
 use smooth_core::stash::{Picture, StashKind};
 use smooth_platform as os;
@@ -356,9 +355,8 @@ fn local_name() -> Option<String> {
 fn page(token: &str, port: u16) -> String {
     let safe = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
     let name = local_name().map_or(String::new(), |n| format!("http://{n}:{port}/{token}"));
-    let lang = match language() {
-        Lang::Ru => "ru",
-        Lang::Pl => "pl",
+    let lang = match language_code() {
+        ours @ ("ru" | "pl") => ours,
         _ => "en",
     };
     let mut p = include_str!("phone.html").replace("%lang%", lang).replace("%name%", &name);
@@ -556,6 +554,8 @@ mod tests {
     }
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
     fn open() -> (Door, Arc<Toy>) {
+        // The threads of a door come and go. Without this the last one takes COM away from under the tests that draw.
+        let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
         let toy = Arc::new(Toy::default());
         (Door::open(Ipv4Addr::LOCALHOST, &Kept { token: TOKEN.into(), port: 0 }, None, Box::new(toy.clone())).unwrap(), toy)
     }
@@ -625,9 +625,6 @@ mod tests {
     fn pictures_go_over_and_are_known_again() {
         let (d, t) = open();
         let draw = |x: u8| Pixels { w: 200, h: 120, bgra: (0..200 * 120).flat_map(|i: u32| [(i % 200) as u8, x, (i / 200) as u8, 255]).collect() };
-        unsafe {
-            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
-        }
         let a = image::png(&draw(10)).unwrap();
         assert_eq!(send(&d, &a), a);
         assert_eq!(on(&t), "200x120");

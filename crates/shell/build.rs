@@ -2,7 +2,14 @@
 fn main() {
     println!("cargo:rerun-if-changed=res");
     let mut r = winresource::WindowsResource::new();
-    r.set_icon("res/smooth.ico").set_manifest_file("res/smooth.manifest").set("ProductName", "Sled").set("FileDescription", "Sled").set("LegalCopyright", "Smooth and Sled contributors, GPL-3.0");
+    r.set_icon("res/smooth.ico")
+        .set_manifest_file("res/smooth.manifest")
+        .set("ProductName", "Sled")
+        .set("FileDescription", "Sled")
+        .set("CompanyName", "Sled contributors")
+        .set("OriginalFilename", "sled.exe")
+        .set("InternalName", "sled")
+        .set("LegalCopyright", "Smooth and Sled contributors, GPL-3.0");
     if let Err(e) = r.compile() {
         // The program works without it, for those who build without the resource compiler.
         println!("cargo:warning=no icon: {e}");
