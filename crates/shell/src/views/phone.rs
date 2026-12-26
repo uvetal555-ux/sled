@@ -88,7 +88,7 @@ fn steps(ui: &Ui, a: Rect) {
     let c = ui.c;
     let list = [
         tr("Point the camera of the iPhone at the code."),
-        tr("Do what the page says. It takes two minutes, once."),
+        tr("Do what the page says. It takes a few minutes, once."),
         tr("From then on: copy, tap the back of the iPhone twice, paste. It works both ways."),
     ];
     let heights = list.map(|s| ui.p.height(s, TEXT, 400, a.w - 26.0).ceil());
