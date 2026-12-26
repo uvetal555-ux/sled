@@ -132,7 +132,7 @@ fn gone(pid: u32, file: Option<&str>, time: Duration) -> bool {
         std::thread::sleep(Duration::from_millis(200));
     }
 }
-fn processes() -> Vec<u32> {
+pub fn processes() -> Vec<u32> {
     let mut v = vec![];
     unsafe {
         let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return v };

@@ -221,6 +221,8 @@ pub enum Act {
     Mixer,
     Mute,
     MuteApp(String, bool),
+    /// Turn off the microphone these programs listen to, or turn it on again.
+    Hush(Vec<String>, bool),
     Mode(os::power::Mode),
     Plan(u128),
     Tray(usize),
@@ -411,6 +413,8 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// The programs whose microphone we have turned off.
+    pub hushed: Vec<String>,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -506,6 +510,7 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            hushed: vec![],
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),

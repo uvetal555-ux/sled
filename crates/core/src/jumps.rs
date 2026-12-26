@@ -14,6 +14,8 @@ pub struct Jump {
     pub icon: (String, i32),
     /// A document, to be opened with the app it is listed under.
     pub file: bool,
+    /// A glyph instead of a picture.
+    pub sign: Option<char>,
 }
 impl Jump {
     /// Ends the program, which nobody needs from a program that is closed, nor by accident from one that is open.
@@ -49,16 +51,28 @@ pub struct Jumps {
     /// Newest first.
     pub recent: Vec<Jump>,
     pub tasks: Vec<Jump>,
+    /// The program that is heard, and whether it is silenced.
+    pub sound: Option<(String, bool)>,
+    /// The programs that are listening, and whether their microphone is off.
+    pub microphone: Option<(Vec<String>, bool)>,
 }
 impl Jumps {
     pub fn is_empty(&self) -> bool {
-        self.games.is_empty() && self.recent.is_empty() && self.tasks.is_empty()
+        self.games.is_empty() && self.recent.is_empty() && self.tasks.is_empty() && self.sound.is_none() && self.microphone.is_none()
     }
     /// Unless it is there already.
     pub fn add_recent(&mut self, j: Jump) {
         if !self.recent.iter().any(|r| r.target.eq_ignore_ascii_case(&j.target) && r.args == j.args) {
             self.recent.push(j);
         }
+    }
+}
+
+/// The settings of Prism Launcher and of its instances.
+pub mod prism {
+    /// The value of the first line with this name.
+    pub fn value<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+        text.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == name)).map(|(_, v)| v.trim().trim_matches('"'))
     }
 }
 
@@ -143,6 +157,13 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_settings_of_prism() {
+        let cfg = "[General]\r\nname=All the Mods\r\nlastLaunchTime=1766000000000\r\nnotes=a=b\r\n";
+        assert_eq!(prism::value(cfg, "name"), Some("All the Mods"));
+        assert_eq!((prism::value(cfg, "notes"), prism::value(cfg, "last")), (Some("a=b"), None));
+    }
 
     #[test]
     fn finds_the_file_of_an_app() {

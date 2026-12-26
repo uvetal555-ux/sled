@@ -20,6 +20,7 @@ pub mod stats;
 pub mod taskbar;
 pub mod tray;
 pub mod util;
+pub mod voice;
 pub mod wallpaper;
 pub mod web;
 pub mod wins;

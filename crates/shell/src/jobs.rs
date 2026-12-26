@@ -55,6 +55,8 @@ pub enum Msg {
     Recent(Vec<(String, String)>),
     /// What an app offers.
     Offers(String, smooth_core::jumps::Jumps),
+    /// The microphone could not be turned off.
+    Heard,
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
@@ -294,11 +296,26 @@ pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
 }
-pub fn offers(link: &Link, id: String) {
+/// `exes`: the programs of its windows.
+pub fn offers(link: &Link, id: String, app: os::apps::App, exes: Vec<String>) {
     let link = link.clone();
     thread("offers", move || {
-        let j = os::jumps::of(&id);
+        let mut j = os::jumps::of(&id);
+        crate::known::add(&mut j, &id, &app);
+        let belongs = |exe: &str| crate::known::belongs(exe, &id, &app, &exes);
+        j.sound = os::voice::sound(&belongs);
+        j.microphone = os::voice::microphone(&belongs);
         link.send(Msg::Offers(id, j));
+    });
+}
+/// What cannot be turned off must not look as if it were.
+pub fn hush(link: &Link, exes: Vec<String>, quiet: bool) {
+    let link = link.clone();
+    thread("microphone", move || {
+        if !os::voice::hush(&exes, quiet) && quiet {
+            os::voice::give_back();
+            link.send(Msg::Heard);
+        }
     });
 }
 pub fn wallpapers(link: &Link) {

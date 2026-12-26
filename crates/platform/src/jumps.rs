@@ -160,6 +160,7 @@ fn read(l: &IShellLinkW) -> Option<Jump> {
             dir: expand(&text(&|b| l.GetWorkingDirectory(b))),
             icon: (expand(&crate::util::text(&icon)), index),
             file: false,
+            sign: None,
         })
     }
 }

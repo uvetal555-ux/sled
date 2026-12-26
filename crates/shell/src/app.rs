@@ -23,7 +23,7 @@ use smooth_core::week::Plays;
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, voice, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -61,6 +61,8 @@ pub enum Tick {
     Land,
     /// What is being dragged hangs straight again.
     Level,
+    /// Nobody has listened for a while, so the microphone we turned off can go on again.
+    Microphone,
     Reveal,
     /// Is the window on the pointer still wanted there?
     Haul,
@@ -276,6 +278,8 @@ impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
         let cfg = Config::load(&file("config.toml"));
+        // The last time may have ended too suddenly for it.
+        util::thread("microphone", voice::give_back);
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
@@ -745,6 +749,10 @@ impl App {
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
+            Tick::Microphone => {
+                util::thread("microphone", voice::give_back);
+                self.hushed(vec![]);
+            }
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
@@ -1042,7 +1050,9 @@ impl App {
             Msg::InUse(v) => {
                 st.in_use = v;
                 self.dirty |= topic::PRIVACY;
+                self.listened();
             }
+            Msg::Heard => self.hushed(vec![]),
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
@@ -2353,7 +2363,28 @@ impl App {
     pub fn quit(&mut self) {
         self.quit = true;
     }
+    /// The microphone of these programs is off now; of nobody if there are none.
+    pub fn hushed(&mut self, exes: Vec<String>) {
+        for (of, quiet) in self.st.offers.values_mut().filter_map(|j| j.microphone.as_mut()) {
+            *quiet = of.iter().any(|e| exes.contains(e));
+        }
+        self.st.hushed = exes;
+        self.dirty |= topic::APPS | topic::PRIVACY;
+        self.listened();
+    }
+    /// A call that changes its microphone lets go of it for a moment. It must not be heard because of that.
+    fn listened(&mut self) {
+        const CALM: u64 = 20_000;
+        let ours = |e: &String| self.st.hushed.iter().any(|h| h.eq_ignore_ascii_case(e));
+        if self.st.hushed.is_empty() || self.st.in_use.microphone.iter().any(ours) {
+            self.cancel(Tick::Microphone);
+        } else if !self.waiting(Tick::Microphone) {
+            self.after(Tick::Microphone, CALM);
+        }
+    }
+
     fn leave(&mut self) {
+        voice::give_back();
         self.screen_time();
         self.hear();
         self.save();

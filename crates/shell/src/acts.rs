@@ -329,8 +329,17 @@ impl App {
                 for s in self.st.sound.sessions.iter_mut().filter(|s| s.exe == exe) {
                     s.muted = on;
                 }
+                for (_, muted) in self.st.offers.values_mut().filter_map(|j| j.sound.as_mut()).filter(|s| s.0 == exe) {
+                    *muted = on;
+                }
+                self.dirty |= topic::APPS;
                 let _ = self.to.audio.send(audio::Cmd::SessionMute(exe, on));
                 self.dirty |= topic::SOUND;
+            }
+            Act::Hush(exes, quiet) => {
+                jobs::hush(&self.link, exes.clone(), quiet);
+                let before = std::mem::take(&mut self.st.hushed);
+                self.hushed(if quiet { [before, exes].concat() } else { vec![] });
             }
             Act::Mode(m) => {
                 self.st.mode = Some(m);

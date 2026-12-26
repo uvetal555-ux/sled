@@ -176,7 +176,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into()),
-        "offers" | "offers-files" | "offers-windows" | "offers-music" => {
+        "offers" | "offers-files" | "offers-windows" | "offers-music" | "offers-call" => {
             let one = |t: &str, f: &str, n| Jump { title: t.into(), target: f.into(), icon: (if n < 0 { String::new() } else { r"C:\Windows\System32\shell32.dll".into() }, n), ..Default::default() };
             let ago = |d: i64| st.now - d * 86400;
             let game = |id: &str, name: &str, d| Game { id: id.into(), name: name.into(), at: ago(d), cover: (d == 1).then(|| r"C:\Windows\Web\Wallpaper\ThemeB\img25.jpg".into()) };
@@ -189,6 +189,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     one("Projects", r"C:\Windows", -1),
                     one("A letter with quite a long name that does not fit.txt", r"C:\Windows\win.ini", -1),
                 ];
+            }
+            if name == "offers-call" {
+                (j.recent, j.tasks) = (vec![], crate::known::tasks("com.squirrel.Discord.Discord", &Default::default()));
+                (j.sound, j.microphone) = (Some(("x".into(), false)), Some((vec!["x".into()], true)));
+                (st.in_use.microphone, st.hushed) = (vec!["x".into()], vec!["x".into()]);
             }
             let id = if name == "offers-music" { "MSEdge" } else { "Notes" };
             if name != "offers-windows" {

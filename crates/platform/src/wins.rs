@@ -634,6 +634,22 @@ pub fn watch(post: Post<Change>) {
     });
 }
 
+/// The first two numbers of the version of a program; zeros if it has none.
+pub fn version(exe: &str) -> (u32, u32) {
+    use windows::Win32::Storage::FileSystem::*;
+    let read = || unsafe {
+        let p = HSTRING::from(exe);
+        let mut b = vec![0u8; GetFileVersionInfoSizeW(&p, None) as usize];
+        GetFileVersionInfoW(&p, None, b.len() as u32, b.as_mut_ptr() as _).ok()?;
+        let (mut q, mut len) = (std::ptr::null_mut(), 0u32);
+        if !VerQueryValueW(b.as_ptr() as _, w!(r"\"), &mut q, &mut len).as_bool() || (len as usize) < size_of::<VS_FIXEDFILEINFO>() {
+            return None;
+        }
+        let v = (q as *const VS_FIXEDFILEINFO).read_unaligned().dwFileVersionMS;
+        Some((v >> 16, v & 0xffff))
+    };
+    read().unwrap_or_default()
+}
 /// A readable name for a program without one: its file description, else the file name.
 pub fn describe(exe: &str) -> String {
     use windows::Win32::Storage::FileSystem::*;

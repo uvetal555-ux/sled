@@ -260,7 +260,7 @@ pub(crate) fn item(id: &str) -> Result<IShellItem> {
 }
 
 /// The program behind a shortcut, and the arguments it is started with.
-fn behind(id: &str) -> (String, String) {
+pub fn behind(id: &str) -> (String, String) {
     let Some(i) = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()) else { return Default::default() };
     // Windows fills in `%windir%` and the like for a shortcut, but not for a program.
     let mut args = vec![0u16; 32_768];

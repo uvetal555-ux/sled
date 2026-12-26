@@ -317,7 +317,9 @@ impl App {
     pub fn rested(&mut self) {
         if self.st.cfg.bar.offers {
             if let Some(id) = self.pointed_app() {
-                crate::jobs::offers(&self.link, id);
+                let exes = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| w.exe.clone()).collect();
+                let app = self.st.app(&id).cloned().unwrap_or_default();
+                crate::jobs::offers(&self.link, id, app, exes);
             }
         }
         self.show_tip();
@@ -333,6 +335,11 @@ impl App {
         let first = !self.st.offers.contains_key(&id);
         if self.st.offers.get(&id) == Some(&j) {
             return;
+        }
+        // Somebody else has turned it on again.
+        if let Some((exes, false)) = &j.microphone {
+            self.st.hushed.retain(|h| !exes.contains(h));
+            self.dirty |= topic::PRIVACY;
         }
         self.st.offers.insert(id.clone(), j);
         self.dirty |= topic::APPS;

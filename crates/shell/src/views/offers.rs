@@ -23,6 +23,8 @@ pub enum Piece {
     Older(usize),
     Recent(usize),
     Task(usize),
+    Sound,
+    Microphone,
     Line,
 }
 
@@ -52,6 +54,10 @@ fn height(st: &State, id: &str, p: Piece) -> f32 {
 fn total(st: &State, id: &str, v: &[Piece]) -> f32 {
     v.iter().map(|p| height(st, id, *p)).sum()
 }
+/// What can be silenced right now.
+fn switches(j: &Jumps) -> impl Iterator<Item = Piece> {
+    j.sound.iter().map(|_| Piece::Sound).chain(j.microphone.iter().map(|_| Piece::Microphone)).collect::<Vec<_>>().into_iter()
+}
 /// For a closed app, as much as there is room for.
 fn pieces(st: &State, id: &str, room: f32) -> Vec<Piece> {
     let none = Jumps::default();
@@ -65,6 +71,7 @@ fn pieces(st: &State, id: &str, room: f32) -> Vec<Piece> {
     }
     groups.push((0..j.recent.len().min(5)).map(Piece::Recent).collect());
     groups.push((0..j.tasks.len().min(if j.games.is_empty() { 5 } else { 3 })).map(Piece::Task).collect());
+    groups.push(switches(j).collect());
     groups.retain(|g| !g.is_empty());
     let mut v = vec![Piece::Title];
     v.extend(groups.join(&Piece::Line));
@@ -90,11 +97,11 @@ pub fn below(st: &State, id: &str, columns: usize) -> Vec<Piece> {
     let Some(j) = known(st, id) else { return vec![] };
     let n = if columns == 1 { 3 } else { columns.max(2) };
     if !j.games.is_empty() {
-        return (0..j.games.len().min(n)).map(Piece::Older).collect();
+        return (0..j.games.len().min(n)).map(Piece::Older).chain(switches(j)).collect();
     }
     // What the program can do has a place of its own next to what was opened.
     let files = j.recent.len().min(n - usize::from(!j.tasks.is_empty()));
-    (0..files).map(Piece::Recent).chain((0..j.tasks.len().min(n - files)).map(Piece::Task)).collect()
+    (0..files).map(Piece::Recent).chain((0..j.tasks.len().min(n - files)).map(Piece::Task)).chain(switches(j)).collect()
 }
 pub fn below_height(v: &[Piece], columns: usize) -> f32 {
     if v.is_empty() {
@@ -168,11 +175,25 @@ fn piece(ui: &mut Ui, id: &str, p: Piece, r: Rect) {
             let q = row(ui, r, &game.name, &day(game.at, st.today()), Act::Launch(game.id.clone()));
             ui.picture(&IconRef::App(game.id.clone()), q);
         }
+        Piece::Sound => {
+            let Some((exe, muted)) = &j.sound else { return };
+            let (sign, label) = if *muted { (g::MUTE, tr("Unmute")) } else { (g::VOLUME[3], tr("Mute")) };
+            let q = row(ui, r, label, "", Act::MuteApp(exe.clone(), !muted));
+            ui.p.icon(sign, q, 16.0, if *muted { c.warn } else { c.dim });
+        }
+        Piece::Microphone => {
+            let Some((exes, quiet)) = &j.microphone else { return };
+            let (sign, label) = if *quiet { (g::MIC_OFF, tr("Turn the microphone on")) } else { (g::MIC, tr("Turn the microphone off")) };
+            let q = row(ui, r, label, "", Act::Hush(exes.clone(), !quiet));
+            ui.p.icon(sign, q, 16.0, if *quiet { c.warn } else { c.dim });
+        }
         Piece::Recent(n) | Piece::Task(n) => {
             let recent = matches!(p, Piece::Recent(_));
             let Some(one) = if recent { &j.recent } else { &j.tasks }.get(n) else { return };
             let q = row(ui, r, &one.title, "", Act::Jump(id.into(), one.clone()));
-            if let Some(b) = st.icon(&picture_of(one)) {
+            if let Some(sign) = one.sign {
+                ui.p.icon(sign, q, 16.0, c.dim);
+            } else if let Some(b) = st.icon(&picture_of(one)) {
                 ui.p.image_fit(&b, q, 1.0);
             } else if recent {
                 ui.p.icon(g::FILE, q, 15.0, c.dim);
@@ -213,7 +234,7 @@ mod tests {
         let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let j = Jump { title: "x".into(), target: r"C:\x".into(), ..Default::default() };
         let game = Game { cover: Some("x".into()), ..Default::default() };
-        st.offers.insert("a".into(), Jumps { games: vec![game; games], recent: vec![j.clone(); recent], tasks: vec![j; tasks] });
+        st.offers.insert("a".into(), Jumps { games: vec![game; games], recent: vec![j.clone(); recent], tasks: vec![j; tasks], ..Default::default() });
         st
     }
 
@@ -235,6 +256,19 @@ mod tests {
         assert_eq!(below(&example(0, 9, 0), "a", 1), [Recent(0), Recent(1), Recent(2)]);
         assert_eq!(below(&example(0, 0, 9), "a", 4), [Task(0), Task(1), Task(2), Task(3)]);
         assert_eq!(below(&example(4, 0, 9), "a", 2), [Older(0), Older(1)]);
+    }
+    #[test]
+    fn what_can_be_silenced_comes_last_and_takes_no_room_from_the_rest() {
+        use Piece::*;
+        let mut st = example(0, 9, 2);
+        let j = st.offers.get_mut("a").unwrap();
+        (j.sound, j.microphone) = (Some(("x".into(), false)), Some((vec!["x".into()], true)));
+        assert_eq!(below(&st, "a", 1), [Recent(0), Recent(1), Task(0), Sound, Microphone]);
+        let v = pieces(&st, "a", 900.0);
+        assert_eq!(v[v.len() - 3..], [Line, Sound, Microphone]);
+        let only = Jumps { sound: Some(("x".into(), true)), ..Default::default() };
+        st.offers.insert("a".into(), only);
+        assert!(any(&st, "a"));
     }
     #[test]
     fn says_nothing_when_told_not_to_or_when_there_is_nothing() {
