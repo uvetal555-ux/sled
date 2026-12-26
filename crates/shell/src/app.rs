@@ -19,6 +19,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
+use smooth_core::week::Plays;
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
@@ -111,6 +112,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub heard: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -122,6 +124,21 @@ struct Passing {
     before: isize,
     /// The windows that were open then.
     known: Vec<isize>,
+}
+
+/// The song that is playing, and since when it has been counted.
+struct Hearing {
+    title: String,
+    artist: String,
+    turn: Plays,
+    at: Instant,
+    /// Parts of a second not written down yet.
+    rest: f64,
+}
+impl Default for Hearing {
+    fn default() -> Self {
+        Hearing { title: String::new(), artist: String::new(), turn: Plays::default(), at: Instant::now(), rest: 0.0 }
+    }
 }
 
 pub struct Services {
@@ -198,6 +215,7 @@ pub struct App {
     visible: bool,
     listening: bool,
     used: (String, i64),
+    hearing: Hearing,
     /// The last notification shown, and when.
     said: (String, Instant),
     /// How many times in a row the screens could not be set up.
@@ -221,6 +239,8 @@ pub struct App {
     apps_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
+    /// Where an iPhone calls.
+    pub door: Option<crate::phone::Door>,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     /// Windows to read the title of again.
@@ -248,6 +268,7 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = crate::vault::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        st.heard = store::load(&file("heard.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -300,6 +321,7 @@ impl App {
             visible: true,
             listening: false,
             used: (String::new(), util::now()),
+            hearing: Hearing::default(),
             said: (String::new(), Instant::now()),
             failed: 0,
             tray_click: None,
@@ -314,6 +336,7 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
+            door: None,
             pins_were: vec![],
             retitled: vec![],
             quit: false,
@@ -335,6 +358,7 @@ impl App {
             a.at(t, now);
         }
         a.arrived();
+        a.answer_phone();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
@@ -524,6 +548,8 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                self.hear();
+                self.week_over();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -703,6 +729,7 @@ impl App {
             }
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
+                crate::phone::copied();
                 if self.st.cfg.feeds.clipboard {
                     let _ = self.to.clips.send(());
                 }
@@ -749,6 +776,7 @@ impl App {
             }
             Ev::Ending => {
                 self.screen_time();
+                self.hear();
                 self.save();
             }
             Ev::Call(Call::Quit) => self.quit(),
@@ -865,6 +893,9 @@ impl App {
     }
 
     pub fn message(&mut self, m: Msg) {
+        if matches!(m, Msg::Track(_)) {
+            self.hear();
+        }
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
@@ -905,6 +936,9 @@ impl App {
                 if st.net != n {
                     st.net = n;
                     self.dirty |= topic::NET;
+                    if self.panel() == Some(&What::Phone) {
+                        self.where_to_call();
+                    }
                 }
             }
             Msg::Screens(v) => {
@@ -944,6 +978,7 @@ impl App {
                 self.dirty |= topic::STATS;
             }
             Msg::Copied(c) => self.copied(c),
+            Msg::Phone(c) => self.called(c),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
@@ -1486,6 +1521,45 @@ impl App {
             self.dirty |= topic::SCREEN;
         }
     }
+    /// Give the time since the last look to the song that was playing.
+    fn hear(&mut self) {
+        let h = &mut self.hearing;
+        let secs = std::mem::replace(&mut h.at, Instant::now()).elapsed().as_secs_f64();
+        let Some(t) = self.st.track.as_ref().filter(|t| t.playing && self.st.cfg.home.heard && crate::lyrics::is_song(t)) else { return };
+        // The computer was asleep.
+        if secs > 90.0 {
+            return;
+        }
+        if h.title != t.title || h.artist != t.artist {
+            *h = Hearing { title: t.title.clone(), artist: t.artist.clone(), ..Default::default() };
+        }
+        let plays = h.turn.more(secs, t.duration);
+        h.rest += secs;
+        let whole = h.rest.floor();
+        h.rest -= whole;
+        if whole > 0.0 || plays > 0 {
+            self.st.heard.add(self.st.today(), &t.title, &t.artist, whole as i64, plays);
+            self.unsaved.heard = true;
+            self.after(Tick::Save, 60_000);
+        }
+    }
+    /// Once in each week, a word about the last one, when somebody is there to read it.
+    fn week_over(&mut self) {
+        let this = self.st.week(0).key();
+        if !self.st.cfg.alerts.week || self.st.heard.told == this || self.quiet() || self.game || !self.visible || self.st.toast.is_some() || util::idle_seconds() > 60 {
+            return;
+        }
+        let Some(last) = self.st.heard.due(&self.st.screen, self.st.today(), self.st.cfg.general.week_starts_monday) else { return };
+        let total = smooth_core::week::Recap::new(&self.st.screen, &self.st.heard, last).total;
+        self.st.heard.told = this;
+        self.unsaved.heard = true;
+        self.after(Tick::Save, 400);
+        self.say(tr("Your week is ready"), &tr("{} at the computer. Click to see more").replace("{}", &smooth_core::date::hours(total)));
+        if let Some(t) = &mut self.st.toast {
+            t.to = To::Week;
+            t.until += Duration::from_secs(6);
+        }
+    }
 
     // Panels.
 
@@ -1603,7 +1677,16 @@ impl App {
                     _ => {}
                 }
             }
+            What::Phone => self.where_to_call(),
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
+            What::Week => {
+                self.screen_time();
+                self.hear();
+                self.st.week_at = -1;
+                if self.st.recap().is_empty() {
+                    self.st.week_at = 0;
+                }
+            }
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
@@ -2015,6 +2098,9 @@ impl App {
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }
+        if was.feeds.phone != now.feeds.phone {
+            self.answer_phone();
+        }
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);
         }
@@ -2056,6 +2142,9 @@ impl App {
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
         }
+        if u.heard {
+            ok &= store::save(&file("heard.json"), &st.heard).is_ok();
+        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -2068,6 +2157,7 @@ impl App {
     }
     fn leave(&mut self) {
         self.screen_time();
+        self.hear();
         self.save();
         audio::stop_listening();
         keys::stop();

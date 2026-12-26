@@ -12,6 +12,7 @@ use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
 use smooth_core::usage::Plan;
+use smooth_core::week::{Heard, Recap};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use std::cell::RefCell;
@@ -33,6 +34,10 @@ pub enum What {
     Shot,
     /// A new version, and what is new in it.
     Update,
+    /// What a week was like.
+    Week,
+    /// One clipboard with an iPhone.
+    Phone,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -207,6 +212,8 @@ pub enum Act {
     TrayMenu(usize),
     Wallpaper(String),
     ScreenDay(i64),
+    /// How many weeks from this one.
+    Week(i64),
     Url(String),
     Reveal(String),
     Copy(String),
@@ -216,6 +223,8 @@ pub enum Act {
     ClaudeSetup,
     /// Ask for a new version now.
     LookForUpdate,
+    /// Another address for the iPhone; the old one is no good any more.
+    NewPhone,
     Update,
     ColorPicker,
     Quit,
@@ -269,6 +278,20 @@ pub enum To {
     /// A thread of T3 Code.
     Thread(String),
     Update,
+    Week,
+}
+
+/// How things are with the iPhone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Phone {
+    /// What it has to call, while this computer is in a network.
+    pub address: Option<String>,
+    /// There is no way to be called.
+    pub failed: bool,
+    /// When it was here last, in local time, since the program started.
+    pub met: Option<i64>,
+    /// It has been here at some time.
+    pub paired: bool,
 }
 
 /// What is known about new versions.
@@ -393,10 +416,12 @@ pub struct State {
     pub todos: Vec<Todo>,
     pub stash: Stash,
     pub screen: ScreenTime,
+    pub heard: Heard,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
+    pub phone: Phone,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
@@ -415,6 +440,8 @@ pub struct State {
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
     pub screen_day: i64,
+    /// The week in the recap: 0 is this one, -1 the last one.
+    pub week_at: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
     pub monitor: isize,
@@ -478,10 +505,12 @@ impl State {
             todos: vec![],
             stash: Default::default(),
             screen: Default::default(),
+            heard: Default::default(),
             accounts: vec![],
             found: Default::default(),
             github: vec![],
             update: Update::default(),
+            phone: Phone::default(),
             wallpaper: None,
             wallpapers: vec![],
             recent: vec![],
@@ -497,6 +526,7 @@ impl State {
             sort: Sort::All,
             selected: 0,
             screen_day: 0,
+            week_at: 0,
             wifi_ask: None,
             switch: vec![],
             monitor: 0,
@@ -507,6 +537,13 @@ impl State {
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)
+    }
+    /// The first day of a week, so many weeks from this one.
+    pub fn week(&self, at: i64) -> Date {
+        self.today().week_start(self.cfg.general.week_starts_monday).add(at * 7)
+    }
+    pub fn recap(&self) -> Recap {
+        Recap::new(&self.screen, &self.heard, self.week(self.week_at))
     }
     pub fn h24(&self) -> bool {
         use smooth_core::config::Clock;

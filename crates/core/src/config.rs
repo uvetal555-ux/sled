@@ -219,6 +219,8 @@ pub struct Home {
     pub media: bool,
     /// The words of the song, from lrclib.net.
     pub lyrics: bool,
+    /// Remember what was listened to, for the recap of the week.
+    pub heard: bool,
     pub timer: bool,
     pub stash: bool,
     pub todo: bool,
@@ -254,6 +256,8 @@ pub struct Alerts {
     pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
+    /// Once a week, what the last one was like.
+    pub week: bool,
     pub muted: Vec<String>,
 }
 
@@ -270,6 +274,8 @@ pub struct Feeds {
     pub github: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
+    /// One clipboard with an iPhone in the same network.
+    pub phone: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -347,7 +353,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, lyrics: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, lyrics: true, heard: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -362,7 +368,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, week: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -372,7 +378,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), calendars: vec![], clipboard: true, phone: false }
     }
 }
 

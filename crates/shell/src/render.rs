@@ -161,6 +161,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.update = new_version(true);
             What::Home
         }
+        "week" | "week-short" => {
+            if name == "week-short" {
+                st.heard = Default::default();
+            }
+            st.week_at = if name == "week" { -1 } else { 0 };
+            What::Week
+        }
+        "phone" | "phone-off" | "phone-lost" => {
+            st.cfg.feeds.phone = name != "phone-off";
+            st.phone.address = (name == "phone").then(|| format!("http://192.168.1.20:45210/{}", "0123456789abcdef".repeat(2)));
+            st.phone.met = Some(st.now - 300);
+            What::Phone
+        }
         "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
@@ -688,6 +701,18 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
+        }
+    }
+    for d in 0..14 {
+        for (i, a) in ids.iter().enumerate().take(6) {
+            st.screen.add(day.add(-7 - d), a, 1500 * (6 - i as i64) + (d * d % 5) * 1100);
+        }
+        for (i, (t, a)) in
+            [("Northern Lights", "The Quiet Hours"), ("Lanterns", "The Quiet Hours"), ("Paper Boats", "Ola & the Tides"), ("Harbour", "Marta Lind"), ("Slow Train North (slowed)", "Night Library")]
+                .iter()
+                .enumerate()
+        {
+            st.heard.add(day.add(-7 - d), t, a, 640 - i as i64 * 90, 4 - i as u32 * 4 / 5);
         }
     }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];

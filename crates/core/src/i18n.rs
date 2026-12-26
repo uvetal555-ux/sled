@@ -70,6 +70,7 @@ pub fn plural(n: u64, one: &str, many: &str, pl: [&str; 3]) -> String {
         "window" => ["окно", "окна", "окон"],
         "item" => ["элемент", "элемента", "элементов"],
         "character" => ["символ", "символа", "символов"],
+        "play" => ["раз", "раза", "раз"],
         "day" => ["день", "дня", "дней"],
         "account with limits" => ["аккаунт с лимитами", "аккаунта с лимитами", "аккаунтов с лимитами"],
         "agent waits for you" => ["агент ждёт ответа", "агента ждут ответа", "агентов ждут ответа"],
@@ -154,6 +155,21 @@ pub fn long_date(d: crate::date::Date) -> String {
     }
 }
 
+/// From one day to another: `May 11–17`, `28 апреля – 4 мая`.
+pub fn dates(a: crate::date::Date, b: crate::date::Date) -> String {
+    let i = |d: crate::date::Date| (d.m.max(1) as usize - 1) % 12;
+    let day = |d: crate::date::Date| match language() {
+        Lang::Ru => format!("{} {}", d.d, MONTHS_RU[i(d)]),
+        Lang::Pl => format!("{} {}", d.d, MONTHS_PL[i(d)]),
+        _ => format!("{} {}", MONTHS[i(d)], d.d),
+    };
+    match (a.m == b.m, language()) {
+        (true, Lang::Ru | Lang::Pl) => format!("{}–{}", a.d, day(b)),
+        (true, _) => format!("{}–{}", day(a), b.d),
+        _ => format!("{} – {}", day(a), day(b)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,7 +190,10 @@ mod tests {
         assert_eq!((0..7).map(|d| capital(weekday(d))).collect::<String>(), "PoniedziałekWtorekŚrodaCzwartekPiątekSobotaNiedziela");
         assert_eq!([f(1), f(3), f(5), f(12), f(22)], ["1 plik", "3 pliki", "5 plików", "12 plików", "22 pliki"].map(String::from));
         assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "czwartek, 24 grudnia");
+        let week = |m, d| dates(crate::date::Date::new(2026, m, d), crate::date::Date::new(2026, m, d).add(6));
+        assert_eq!((week(12, 14), week(4, 27)), ("14–20 grudnia".into(), "27 kwietnia – 3 maja".into()));
         set_polish(false);
         assert_eq!(long_date(crate::date::Date::new(2026, 12, 24)), "Thursday, December 24");
+        assert_eq!((week(12, 14), week(4, 27)), ("December 14–20".into(), "April 27 – May 3".into()));
     }
 }

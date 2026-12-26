@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="%lang%">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>%title%</title>
+<style>
+:root { --bg: #f2f2f7; --card: #fff; --text: #111114; --dim: #5f5f66; --line: #d9d9de; --tint: #0a63d6; --on: #fff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --card: #1c1c1e; --text: #f5f5f7; --dim: #a1a1a8; --line: #38383a; --tint: #6aa8ff; --on: #08111f; } }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 34rem; padding: 2.5rem max(1.1rem, env(safe-area-inset-left)) 4rem; background: var(--bg); color: var(--text); font: 1.0625rem/1.45 -apple-system, system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+h1 { margin: 0 0 .6rem; font-size: 2.1rem; line-height: 1.1; letter-spacing: -.02em; }
+h2 { margin: 2.4rem 0 .7rem; font-size: 1.3rem; line-height: 1.2; letter-spacing: -.01em; }
+p { margin: 0 0 1rem; color: var(--dim); }
+textarea { display: block; width: 100%; margin: 1.4rem 0 .7rem; padding: .85rem 1rem; border: 0; border-radius: .8rem; background: var(--card); color: var(--text); font: 1rem/1.4 ui-monospace, monospace; resize: none; word-break: break-all; }
+button { width: 100%; min-height: 3.1rem; border: 0; border-radius: .8rem; background: var(--tint); color: var(--on); font: inherit; font-weight: 600; }
+button:active { opacity: .75; }
+button:disabled { opacity: .45; }
+ol { margin: 0; padding: 0; list-style: none; counter-reset: n; background: var(--card); border-radius: .8rem; }
+li { position: relative; padding: .8rem 1rem .8rem 3rem; counter-increment: n; }
+li + li::before { content: ""; position: absolute; top: 0; left: 3rem; right: 0; border-top: 1px solid var(--line); }
+li::after { content: counter(n); position: absolute; top: .8rem; left: 1.1rem; color: var(--tint); font-weight: 600; }
+#warn { margin-top: .9rem; font-size: .95rem; }
+</style>
+</head>
+<body>
+<h1>%title%</h1>
+<p>%lead%</p>
+<textarea id="at" rows="3" readonly aria-label="URL"></textarea>
+<button id="copy" type="button">%copy%</button>
+<p id="warn" hidden>%warn%</p>
+<h2>%s1%</h2>
+<ol><li>%a1%</li><li>%a2%</li><li>%a3%</li><li>%a4%</li><li>%a5%</li><li>%a6%</li><li>%a7%</li><li>%a8%</li><li>%a9%</li></ol>
+<h2>%s2%</h2>
+<ol><li>%b1%</li><li>%b2%</li></ol>
+<h2>%s3%</h2>
+<p>%c1%</p>
+<p>%c2%</p>
+<script>
+const at = document.getElementById("at"), copy = document.getElementById("copy"), warn = document.getElementById("warn");
+const name = "%name%", label = copy.textContent;
+at.value = location.origin + location.pathname.replace(/\/$/, "");
+// The name stays when the address changes, if the phone can make something of it.
+if (name && at.value !== name) {
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 5000);
+  copy.disabled = true;
+  fetch(name + "/ping", { signal: stop.signal, cache: "no-store" })
+    .then(r => { if (!r.ok) throw 0; at.value = name; })
+    .catch(() => { warn.hidden = false; })
+    .finally(() => { copy.disabled = false; });
+} else if (!name) warn.hidden = false;
+copy.addEventListener("click", () => {
+  at.focus();
+  at.setSelectionRange(0, at.value.length);
+  if (document.execCommand("copy")) {
+    copy.textContent = "%copied%";
+    setTimeout(() => copy.textContent = label, 1600);
+  }
+});
+</script>
+</body>
+</html>

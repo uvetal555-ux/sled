@@ -93,7 +93,7 @@ impl App {
     pub fn keep(&mut self, k: StashKind) {
         self.keep_as(k, None);
     }
-    fn keep_as(&mut self, k: StashKind, p: Option<Picture>) {
+    pub fn keep_as(&mut self, k: StashKind, p: Option<Picture>) {
         let gone = self.st.stash.push(k, util::now(), p);
         self.forget_pictures(gone);
     }
@@ -226,7 +226,7 @@ impl App {
     // Using it.
 
     /// Put it on the clipboard, if it is still there.
-    fn put(&mut self, k: &StashKind) -> bool {
+    pub fn put(&mut self, k: &StashKind) -> bool {
         // Automatic checks leave the user's clipboard alone.
         if self.run.hands_off {
             return true;

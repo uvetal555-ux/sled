@@ -3,7 +3,9 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::*;
+use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Premultiplied BGRA.
@@ -125,16 +127,72 @@ pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
         copy_out(&f, &d.GetFrame(0)?.cast()?, max)
     }
 }
+/// Like `decode`, but the right way up: a phone writes down how it was held, and leaves the turning to others.
+pub fn upright(bytes: &[u8], max: u32) -> Result<Pixels> {
+    unsafe {
+        let f = wic()?;
+        let s = f.CreateStream()?;
+        s.InitializeFromMemory(bytes)?;
+        let d = f.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
+        let fr = d.GetFrame(0)?;
+        let (mut w, mut h) = (0, 0);
+        fr.GetSize(&mut w, &mut h)?;
+        // A small file can say it is a huge picture. No camera makes one like that.
+        if w as u64 * h as u64 > 250_000_000 {
+            return Err(E_FAIL.into());
+        }
+        // The part of a JPEG that cameras fill in.
+        let held = || -> Result<PROPVARIANT> {
+            let mut v = PROPVARIANT::default();
+            fr.GetMetadataQueryReader()?.GetMetadataByName(w!("/app1/ifd/{ushort=274}"), &mut v)?;
+            Ok(v)
+        };
+        let turn = match held().and_then(|v| u32::try_from(&v)).unwrap_or(1) {
+            2 => WICBitmapTransformFlipHorizontal,
+            3 => WICBitmapTransformRotate180,
+            4 => WICBitmapTransformFlipVertical,
+            6 => WICBitmapTransformRotate90,
+            8 => WICBitmapTransformRotate270,
+            _ => return copy_out(&f, &fr.cast()?, max),
+        };
+        // Turning goes from point to point, which a packed picture is slow at.
+        let p = copy_out(&f, &fr.cast()?, max)?;
+        let bmp = f.CreateBitmapFromMemory(p.w, p.h, &GUID_WICPixelFormat32bppPBGRA, p.w * 4, &p.bgra)?;
+        let r = f.CreateBitmapFlipRotator()?;
+        r.Initialize(&bmp, turn)?;
+        copy_out(&f, &r.cast()?, 0)
+    }
+}
 pub fn save_png(path: &std::path::Path, p: &Pixels) -> Result<()> {
     unsafe {
         let f = wic()?;
+        let s = f.CreateStream()?;
+        s.InitializeFromFilename(&HSTRING::from(path.as_os_str()), GENERIC_WRITE.0)?;
+        write_png(&f, &s.cast()?, p)
+    }
+}
+/// The same, but only in memory.
+pub fn png(p: &Pixels) -> Result<Vec<u8>> {
+    unsafe {
+        let s = SHCreateMemStream(None).ok_or(Error::from(E_FAIL))?;
+        write_png(&wic()?, &s, p)?;
+        let mut size = 0;
+        s.Seek(0, STREAM_SEEK_END, Some(&mut size))?;
+        s.Seek(0, STREAM_SEEK_SET, None)?;
+        let mut b = vec![0u8; size as usize];
+        let mut n = 0;
+        s.Read(b.as_mut_ptr() as _, b.len() as u32, Some(&mut n)).ok()?;
+        b.truncate(n as usize);
+        Ok(b)
+    }
+}
+fn write_png(f: &IWICImagingFactory, s: &IStream, p: &Pixels) -> Result<()> {
+    unsafe {
         let bmp = f.CreateBitmapFromMemory(p.w, p.h, &GUID_WICPixelFormat32bppPBGRA, p.w * 4, &p.bgra)?;
         let c = f.CreateFormatConverter()?;
         c.Initialize(&bmp, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
-        let s = f.CreateStream()?;
-        s.InitializeFromFilename(&HSTRING::from(path.as_os_str()), GENERIC_WRITE.0)?;
         let e = f.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
-        e.Initialize(&s, WICBitmapEncoderNoCache)?;
+        e.Initialize(s, WICBitmapEncoderNoCache)?;
         let mut fr = None;
         e.CreateNewFrame(&mut fr, std::ptr::null_mut())?;
         let fr = fr.ok_or(Error::from(E_FAIL))?;
@@ -233,6 +291,19 @@ pub fn trim(p: Pixels) -> Pixels {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_photo_stands_upright() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        // Red on the left and blue on the right, taken with the phone upright: red belongs at the top.
+        let b = include_bytes!("held.jpg");
+        let (as_is, p) = (decode(b, 0).unwrap(), upright(b, 0).unwrap());
+        assert_eq!((as_is.w, as_is.h, p.w, p.h), (16, 8, 8, 16));
+        let at = |y: usize| &p.bgra[(y * 8 + 4) * 4..][..3];
+        assert!(at(1)[2] > 200 && at(1)[0] < 60 && at(14)[0] > 200 && at(14)[2] < 60);
+        assert!(decode(&png(&p).unwrap(), 0).unwrap() == p);
+    }
     #[test]
     fn trimming_keeps_the_drawing() {
         let mut p = Pixels { w: 32, h: 32, bgra: vec![0; 32 * 32 * 4] };

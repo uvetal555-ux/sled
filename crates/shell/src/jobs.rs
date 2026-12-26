@@ -37,6 +37,7 @@ pub enum Msg {
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),
+    Phone(crate::phone::Call),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -165,7 +166,7 @@ pub fn clips(link: &Link) -> Sender<()> {
 pub const BIG: u32 = 720;
 /// Save a picture that was copied. It gets a name that says something wherever it is dragged to, in a
 /// folder of its own.
-fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
+pub fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
     let shot = is_shot(from, os::keys::since_snip());
     let dir = data_dir().join("stash");
     // The same picture gets the same name, so copying it twice keeps it once.

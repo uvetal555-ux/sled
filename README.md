@@ -147,6 +147,7 @@ else talks to the network only once you switch it on:
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | Lyrics | the title, artist and length of the playing song, while the home panel is open, to [LRCLIB](https://lrclib.net) |
+| iPhone clipboard | what you copy, to whoever in your own network has the secret address, not encrypted on the way |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |

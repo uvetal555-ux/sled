@@ -335,6 +335,11 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::NewPhone => self.new_phone(),
+            Act::Week(at) => {
+                self.st.week_at = at.clamp(-8, 0);
+                self.dirty |= topic::VIEW;
+            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);

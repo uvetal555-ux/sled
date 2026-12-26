@@ -10,6 +10,7 @@ pub mod i18n;
 pub mod ics;
 pub mod layout;
 pub mod lyrics;
+pub mod phone;
 pub mod quickadd;
 pub mod release;
 pub mod removal;
@@ -21,6 +22,7 @@ pub mod tasks;
 pub mod toast;
 pub mod tray_menu;
 pub mod usage;
+pub mod week;
 
 pub use smooth_shapes::{color, geom, rect, Rect};
 

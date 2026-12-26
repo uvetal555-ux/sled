@@ -329,6 +329,30 @@ fn later(tx: &Sender<Cmd>, ms: u64, c: Cmd) {
     });
 }
 
+/// Where others in the same house can reach this computer. A VPN or a virtual machine has addresses too, but none that a
+/// phone could use, so only cables and Wi-Fi count, and of those the ones that lead somewhere.
+pub fn address() -> Option<std::net::Ipv4Addr> {
+    let mut all = vec![];
+    for h in NetworkInformation::GetHostNames().ok()? {
+        let found = || -> Result<(std::net::Ipv4Addr, bool)> {
+            let a = h.IPInformation()?.NetworkAdapter()?;
+            let ip = h.CanonicalName()?.to_string().parse().map_err(|_| Error::from(E_FAIL))?;
+            let wanted = matches!(a.IanaInterfaceType()?, 6 | 71) && smooth_core::phone::near(std::net::IpAddr::V4(ip)) && !ip.is_loopback() && !ip.is_link_local();
+            let id = a.NetworkAdapterId()?;
+            // Virtual switches have no way out of the computer.
+            let leads = NetworkInformation::GetInternetConnectionProfile().and_then(|p| p.NetworkAdapter()?.NetworkAdapterId()).is_ok_and(|x| x == id);
+            let known = NetworkInformation::GetConnectionProfiles()?.into_iter().any(|p| p.NetworkAdapter().and_then(|n| n.NetworkAdapterId()).is_ok_and(|x| x == id));
+            if wanted && known {
+                Ok((ip, leads))
+            } else {
+                Err(E_FAIL.into())
+            }
+        };
+        all.extend(found());
+    }
+    all.into_iter().max_by_key(|(ip, leads)| (*leads, ip.octets()[0] == 192)).map(|a| a.0)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -206,33 +206,79 @@ fn put(format: u32, data: &[u8]) -> bool {
         SetClipboardData(format, Some(HANDLE(g.0))).is_ok()
     }
 }
-pub fn write(owner: isize, c: &Clip) -> bool {
-    unsafe {
-        let Some(_open) = Open::new(owner) else { return false };
-        let _ = EmptyClipboard();
-        match c {
-            Clip::Text(t) => put(CF_UNICODETEXT.0 as u32, &t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>()),
+/// Something in the formats of the clipboard. For a large picture that takes a while, and needs no window.
+pub struct Ready(Vec<(u32, Vec<u8>)>);
+impl Ready {
+    pub fn new(c: &Clip) -> Ready {
+        Ready(match c {
+            Clip::Text(t) => vec![(CF_UNICODETEXT.0 as u32, t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())],
             Clip::Files(f) => {
                 // DROPFILES: offset 20, unicode names, a double zero at the end.
                 let mut b = vec![0u8; 20];
                 b[0] = 20;
                 b[16] = 1;
                 b.extend(f.iter().flat_map(|f| f.encode_utf16().chain([0])).chain([0]).flat_map(u16::to_le_bytes));
-                put(CF_HDROP.0 as u32, &b)
+                vec![(CF_HDROP.0 as u32, b)]
             }
-            Clip::Image(p) => put(CF_DIB.0 as u32, &as_dib(p)),
+            Clip::Image(p) => vec![(CF_DIB.0 as u32, as_dib(p))],
             // Both, because half of all programs know only one of them.
             Clip::Png(b) => {
-                let plain = crate::image::decode(b, 0).is_ok_and(|p| put(CF_DIB.0 as u32, &as_dib(&p)));
-                put(RegisterClipboardFormatW(PNG), b) || plain
+                let plain = crate::image::decode(b, 0).ok().map(|p| (CF_DIB.0 as u32, as_dib(&p)));
+                plain.into_iter().chain([(unsafe { RegisterClipboardFormatW(PNG) }, b.clone())]).collect()
             }
-        }
+        })
     }
+    pub fn write(&self, owner: isize) -> bool {
+        let Some(_open) = Open::new(owner) else { return false };
+        let _ = unsafe { EmptyClipboard() };
+        self.0.iter().filter(|(format, b)| put(*format, b)).count() > 0
+    }
+}
+pub fn write(owner: isize, c: &Clip) -> bool {
+    Ready::new(c).write(owner)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[link(name = "user32")]
+    extern "system" {
+        fn CreateWindowStationW(name: PCWSTR, flags: u32, access: u32, security: *const u8) -> isize;
+        fn SetProcessWindowStation(station: isize) -> i32;
+        fn GetProcessWindowStation() -> isize;
+        fn GetUserObjectInformationW(object: isize, what: i32, to: *mut u16, size: u32, need: *mut u32) -> i32;
+    }
+    /// In a window station of its own, which has a clipboard of its own: that of the user is left alone.
+    /// Only a program that has not used the usual one yet can move there, so it is a program of its own as well.
+    #[test]
+    fn what_goes_in_comes_out() {
+        const ALONE: &str = "SMOOTH_TEST_ALONE";
+        if std::env::var_os(ALONE).is_none() {
+            let me = std::env::current_exe().unwrap();
+            let end = std::process::Command::new(me).args(["--exact", "clipboard::tests::what_goes_in_comes_out"]).env(ALONE, "1").output().unwrap();
+            assert!(end.status.success(), "{}", String::from_utf8_lossy(&end.stdout));
+            return;
+        }
+        unsafe {
+            let s = CreateWindowStationW(PCWSTR::null(), 0, 0x37f, std::ptr::null());
+            if s == 0 || SetProcessWindowStation(s) == 0 {
+                return;
+            }
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let mut name = [0; 64];
+        let known = unsafe { GetUserObjectInformationW(GetProcessWindowStation(), 2, name.as_mut_ptr(), 128, &mut 0) } != 0;
+        let name = crate::util::text(&name);
+        assert!(known && name.starts_with("Service-"), "{name} has the clipboard of the user");
+        let p = Pixels { w: 2, h: 1, bgra: vec![1, 2, 3, 255, 200, 100, 50, 255] };
+        for c in [Clip::Text("Привет\r\n🎵".into()), Clip::Files(vec!["C:/a b.txt".into(), "D:/ж".into()]), Clip::Image(p.clone()), Clip::Png(crate::image::png(&p).unwrap())] {
+            assert!(write(0, &c));
+            assert_eq!(read(0), Some(c.clone()));
+        }
+        // The same picture for programs that know only the plain kind.
+        let _open = Open::new(0);
+        assert_eq!(dib(&bytes(CF_DIB.0 as u32).unwrap()), Some(p));
+    }
     #[test]
     fn transparent_pictures_lie_on_white() {
         // Clear, half red (premultiplied), solid blue, above a row of black.

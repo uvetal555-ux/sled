@@ -30,6 +30,10 @@ const KEPT: usize = 30;
 /// Counts the songs that were asked for. Only the last one matters.
 static ASKED: AtomicU32 = AtomicU32::new(0);
 
+pub fn is_song(t: &os::media::Track) -> bool {
+    SONG.contains(&t.duration) && !t.title.is_empty()
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Song {
     title: String,
@@ -38,7 +42,7 @@ pub struct Song {
 }
 impl Song {
     fn of(t: &os::media::Track) -> Option<Song> {
-        (SONG.contains(&t.duration) && !t.title.is_empty()).then(|| Song { title: t.title.clone(), artist: t.artist.clone(), seconds: t.duration })
+        is_song(t).then(|| Song { title: t.title.clone(), artist: t.artist.clone(), seconds: t.duration })
     }
     /// Players are not always sure how long a song is.
     fn same(&self, o: &Song) -> bool {

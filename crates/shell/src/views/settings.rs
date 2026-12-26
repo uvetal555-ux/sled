@@ -278,9 +278,13 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             if cfg.home.media {
                 l.toggle(tr("Lyrics"), tr("The name of the song goes to lrclib.net"), cfg.home.lyrics, |c| c.home.lyrics ^= true);
+                l.toggle(tr("Remember what I listen to"), tr("For the recap of the week; stays on this PC"), cfg.home.heard, |c| c.home.heard ^= true);
             }
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
+            let sub =
+                if cfg.feeds.phone { tr("On. Copy on one, tap the back of the iPhone twice, paste on the other") } else { tr("Copy on one, tap the back of the iPhone twice, paste on the other") };
+            l.button(tr("One clipboard with the iPhone"), sub, if cfg.feeds.phone { tr("Show") } else { tr("Set up") }, Act::Open(What::Phone));
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
@@ -308,6 +312,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            l.toggle(tr("Recap of the week"), tr("Once a week: how long you were here, in which programs, with what music"), cfg.alerts.week, |c| c.alerts.week ^= true);
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),
@@ -443,8 +448,11 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Privacy => {
             l.section(tr("What stays here"));
-            l.note(tr("There is no account and no tracking. Notes, codes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
+            l.note(tr("There is no account and no tracking. Notes, codes, clipboard, music and screen time live in one folder on this PC and are never sent anywhere."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
+            if cfg.feeds.phone {
+                l.note(tr("The iPhone you have set up gets what you copy, straight through your own network, each time you tap its back."));
+            }
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));

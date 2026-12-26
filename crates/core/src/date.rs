@@ -127,6 +127,16 @@ pub fn span(secs: i64) -> String {
     }
 }
 
+/// The same for longer times, in hours however many there are: `36h 12m`.
+pub fn hours(secs: i64) -> String {
+    let m = (secs.max(0) + 30) / 60;
+    match m {
+        0..1440 => span(secs),
+        _ if crate::i18n::russian() => format!("{} ч {} мин", m / 60, m % 60),
+        _ => format!("{}h {}m", m / 60, m % 60),
+    }
+}
+
 /// The same without rounding, for what somebody has asked for: `1m 30s`.
 pub fn exact(secs: i64) -> String {
     match secs {
@@ -159,6 +169,7 @@ mod tests {
         assert_eq!(countdown(3723), "1:02:03");
         assert_eq!(span(4 * 3600 + 13 * 60), "4h 13m");
         assert_eq!((span(0), span(4), span(59), span(61), exact(90)), ("0m".into(), "4s".into(), "59s".into(), "1m".into(), "1m 30s".into()));
+        assert_eq!((hours(130_320), hours(90)), ("36h 12m".into(), "2m".into()));
         assert!(Date::parse("2026-02-30").is_none());
     }
 }

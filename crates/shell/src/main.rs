@@ -12,6 +12,7 @@ mod layout;
 mod lyrics;
 mod origin;
 mod overlay;
+mod phone;
 mod pick;
 mod recall;
 mod render;
