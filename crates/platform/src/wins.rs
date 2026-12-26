@@ -126,6 +126,19 @@ fn owner_of(h: HWND) -> Owner {
     }
 }
 
+fn look(h: HWND, owners: &mut HashMap<isize, Owner>) -> Option<Win> {
+    if !on_taskbar(h) {
+        return None;
+    }
+    let t = title(id(h));
+    if t.is_empty() {
+        return None;
+    }
+    let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
+    let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize };
+    Some(Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: unsafe { IsIconic(h).as_bool() }, monitor })
+}
+
 impl Lister {
     /// Front to back.
     pub fn list(&self) -> Vec<Win> {
@@ -138,22 +151,14 @@ impl Lister {
             let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
         }
         let mut owners = self.owners.borrow_mut();
-        let out: Vec<Win> = all
-            .into_iter()
-            .filter(|h| on_taskbar(*h))
-            .filter_map(|h| {
-                let t = title(id(h));
-                if t.is_empty() {
-                    return None;
-                }
-                let o = owners.entry(id(h)).or_insert_with(|| owner_of(h)).clone();
-                let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST).0 as isize };
-                Some(Win { hwnd: id(h), title: t, aumid: o.aumid, exe: o.exe, pid: o.pid, minimized: unsafe { IsIconic(h).as_bool() }, monitor })
-            })
-            .collect();
+        let out: Vec<Win> = all.into_iter().filter_map(|h| look(h, &mut owners)).collect();
         let live: std::collections::HashSet<isize> = out.iter().map(|w| w.hwnd).collect();
         owners.retain(|h, _| live.contains(h));
         out
+    }
+    /// One window of the list as it is now; nothing if it is to leave the list.
+    pub fn again(&self, h: isize) -> Option<Win> {
+        look(hwnd(h), &mut self.owners.borrow_mut())
     }
 }
 

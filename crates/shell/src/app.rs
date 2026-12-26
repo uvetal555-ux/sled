@@ -42,6 +42,8 @@ pub enum Tick {
     /// Something the pill shows has run out.
     Pill,
     Windows,
+    /// Some windows have a new title.
+    Titles,
     /// Is anything covering a screen?
     Look,
     Cover,
@@ -219,6 +221,8 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// Windows to read the title of again.
+    retitled: Vec<isize>,
     quit: bool,
 }
 
@@ -309,6 +313,7 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            retitled: vec![],
             quit: false,
         };
         a.tidy();
@@ -553,6 +558,14 @@ impl App {
                 self.windows();
                 self.look_around();
             }
+            Tick::Titles => {
+                // A new title in front may be a film that has begun. The others cover nothing new.
+                let front = self.retitled.contains(&wins::foreground());
+                self.titles();
+                if front {
+                    self.look_around();
+                }
+            }
             Tick::Passing => {
                 if let Some(p) = self.passing.take() {
                     let ours = self.screens.iter().any(|s| s.input == p.holder);
@@ -746,6 +759,7 @@ impl App {
     fn shell(&mut self, code: u32, h: isize) {
         const ACTIVATED: [u32; 2] = [4, 0x8004];
         const FLASH: u32 = 0x8006;
+        const REDRAW: u32 = 6;
         if code == FLASH && self.pass_to(h) {
             return;
         }
@@ -756,6 +770,14 @@ impl App {
                     self.poke(&id, Poke::Hop(LEAP));
                 }
             }
+            return;
+        }
+        // Progress in a title comes several times a second, and says nothing about the other windows.
+        if code == REDRAW && self.st.wins.iter().any(|w| w.hwnd == h) {
+            if !self.retitled.contains(&h) {
+                self.retitled.push(h);
+            }
+            self.after(Tick::Titles, 40);
             return;
         }
         if ACTIVATED.contains(&code) {
@@ -1300,6 +1322,24 @@ impl App {
                 self.pass_to(h);
             }
         }
+    }
+
+    /// Read the titles that have changed. If more has changed than that, read the whole list.
+    fn titles(&mut self) {
+        for h in std::mem::take(&mut self.retitled) {
+            let Some(was) = self.st.wins.iter_mut().find(|w| w.hwnd == h) else { continue };
+            let Some(now) = self.lister.again(h) else { return self.windows() };
+            if now == *was {
+                continue;
+            }
+            let title = std::mem::replace(&mut was.title, now.title.clone());
+            if now != *was {
+                was.title = title;
+                return self.windows();
+            }
+            self.dirty |= topic::TITLES;
+        }
+        self.activated();
     }
 
     /// Step aside on screens where something covers everything; let go of the keys during games.
