@@ -529,3 +529,5 @@ Middle-click to close an app = Закрывать приложение сред�
 Closes all its windows instead of opening a new one = Закрывает все его окна, а не открывает новое
 App icon size = Размер значков приложений
 As in Windows = Как в Windows
+Lyrics = Текст песни
+The name of the song goes to lrclib.net = Название песни отправляется на lrclib.net

@@ -358,6 +358,7 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
+    pub lyrics: crate::lyrics::Lyrics,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
@@ -485,6 +486,7 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            lyrics: Default::default(),
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,

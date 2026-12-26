@@ -4,6 +4,7 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
+use smooth_compose::lyrics::Lyrics;
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
@@ -238,6 +239,7 @@ pub struct Page {
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
+    lyrics: Option<Lyrics>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -267,6 +269,7 @@ impl Page {
             caret: None,
             wave: None,
             marquee: None,
+            lyrics: None,
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
@@ -411,6 +414,24 @@ impl Page {
             None => {
                 if let Some(m) = self.marquee.take() {
                     self.drop_part(&m.2.visual);
+                }
+            }
+        }
+        match &self.out.lyrics {
+            Some(v) => match self.lyrics.as_mut().filter(|l| l.suits(v, k)) {
+                Some(l) => l.go(v, cx.motion)?,
+                None => {
+                    let l = Lyrics::new(cx.gfx, k, v)?;
+                    kids.InsertAtTop(&l.visual)?;
+                    fade(&l.visual, Some(0.0), 1.0, cx.motion.verse_in(), Duration::ZERO)?;
+                    if let Some(old) = self.lyrics.replace(l) {
+                        self.drop_part(&old.visual);
+                    }
+                }
+            },
+            None => {
+                if let Some(l) = self.lyrics.take() {
+                    self.drop_part(&l.visual);
                 }
             }
         }

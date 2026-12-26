@@ -138,14 +138,15 @@ time at rest comes from reading the load for the islands every two seconds, and 
 
 ## Privacy
 
-There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
-day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
+There is no telemetry and no account. Two things are on from the start. The words of the playing song are looked up while the home
+panel is open, which can be switched off under *Settings*, below *Music*. And, until switched off under *Settings → About*, a few times a day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
 else talks to the network only once you switch it on:
 
 | | |
 |---|---|
 | New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
+| Lyrics | the title, artist and length of the playing song, while the home panel is open, to [LRCLIB](https://lrclib.net) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |

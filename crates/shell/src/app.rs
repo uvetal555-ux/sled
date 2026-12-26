@@ -38,6 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum Tick {
     Minute,
     Second,
+    /// The next line of the song, or back to it.
+    Lyrics,
     Stats,
     /// Something the pill shows has run out.
     Pill,
@@ -493,6 +495,7 @@ impl App {
         } else if home && playing {
             self.after(Tick::Second, 1000);
         }
+        self.sing();
         // When does what the pill shows run out?
         let now = Instant::now();
         let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
@@ -529,6 +532,7 @@ impl App {
                 }
                 self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
             }
+            Tick::Lyrics => self.next_line(),
             Tick::Stats => {
                 let top = match self.shown.panel.as_ref().map(|p| &p.what) {
                     Some(What::Widget(Island::Memory)) => Some(true),
@@ -882,6 +886,7 @@ impl App {
                 st.track = t;
                 self.dirty |= topic::MEDIA;
             }
+            Msg::Lyrics(song, lines) => self.sung(song, lines),
             Msg::Levels(v) => {
                 st.levels = v;
                 for s in self.screens.iter().filter(|s| s.has_wave()) {
@@ -1971,6 +1976,7 @@ impl App {
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
+                self.st.lyrics.reset();
             }
             self.look();
             if was.look.glass != now.look.glass {

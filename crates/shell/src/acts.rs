@@ -134,6 +134,9 @@ impl App {
                         self.dirty |= topic::MEDIA;
                     }
                 }
+                if let media::Cmd::Seek(at) = c {
+                    self.sing_from(at);
+                }
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),

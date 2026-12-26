@@ -9,6 +9,7 @@ mod input;
 mod install;
 mod jobs;
 mod layout;
+mod lyrics;
 mod origin;
 mod overlay;
 mod pick;

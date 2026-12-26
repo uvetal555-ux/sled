@@ -143,6 +143,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.update = new_version(true);
             What::Settings(Page::About)
         }
+        "lyrics" => {
+            // Made up for this picture.
+            let lines = [
+                (60.0, "Lanterns lean over the water"),
+                (70.0, "Counting the boats as they go"),
+                (76.0, "And I keep a light in the window"),
+                (82.0, "For everyone finding the long way home"),
+                (90.0, "Slowly, slowly"),
+                (96.0, ""),
+                (110.0, "Morning is only a rumour"),
+            ];
+            st.lyrics = crate::lyrics::Lyrics::demo(st, lines.map(|(at, t)| smooth_core::lyrics::Line { at, text: t.into() }).to_vec());
+            What::Home
+        }
         "newer" => {
             st.update = new_version(true);
             What::Home
@@ -421,6 +435,14 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);
+        }
+        if let Some(v) = &out.lyrics {
+            p.clip(v.at);
+            for i in v.sheet.seen(v.first, v.at.h) {
+                let color = v.color.alpha(v.color.a * v.light(i));
+                p.text(v.sheet.text(i), v.sheet.place(i, v.first).offset(v.at.x, v.at.y), smooth_compose::lyrics::Sheet::style(color));
+            }
+            p.unclip();
         }
         if let Some(r) = out.caret {
             p.fill(r, 0.8, st.pal.accent);

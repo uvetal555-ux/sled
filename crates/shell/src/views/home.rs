@@ -11,6 +11,9 @@ use smooth_core::{rect, Rect};
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+const MEDIA: f32 = 116.0;
+/// The words of the song, when there is all the room they want and when there is little.
+const WORDS: (f32, f32) = (176.0, 104.0);
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -38,11 +41,32 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
+/// How high the words of the song are, and whether the calendar is there: on a small screen it makes room for them,
+/// unless somebody looks at a whole month.
+fn room(st: &State, ctx: Ctx) -> (f32, bool) {
+    let h = &st.cfg.home;
+    if !(h.media && st.track.is_some() && st.lyrics.shown(st)) {
+        return (0.0, h.calendar);
+    }
+    let left = |calendar| ctx.h - 24.0 - height(st, calendar);
+    if left(h.calendar) >= WORDS.1 {
+        (left(h.calendar).min(WORDS.0).floor(), h.calendar)
+    } else if !st.month && left(false) >= WORDS.1 {
+        (left(false).min(WORDS.0).floor(), false)
+    } else {
+        (0.0, h.calendar)
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let (words, calendar) = room(st, ctx);
+    (W, (height(st, calendar) + words).min(ctx.h - 24.0))
+}
+fn height(st: &State, calendar: bool) -> f32 {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
+        y += MEDIA + 10.0;
     }
     if h.timer {
         y += 52.0 + 10.0;
@@ -50,15 +74,16 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if tab(st).is_some() {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
-    if h.calendar {
+    if calendar {
         y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
-    (W, y.min(ctx.h - 24.0))
+    y
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let h = &st.cfg.home;
+    let (words, month) = room(st, ui.ctx);
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
@@ -79,7 +104,7 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
     if h.media && st.track.is_some() {
-        media(ui, a.cut_top(116.0));
+        media(ui, a.cut_top(MEDIA + words), words);
         a.cut_top(10.0);
     }
     if h.timer {
@@ -123,17 +148,34 @@ pub fn draw(ui: &mut Ui) {
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
     }
-    if h.calendar {
+    if month {
         calendar(ui, a);
+    }
+    lines(ui);
+}
+
+/// Each line of the song is a way to its place in it.
+fn lines(ui: &mut Ui) {
+    let Some(v) = ui.out.lyrics.clone().filter(|_| ui.st.track.as_ref().is_some_and(|t| t.can_seek)) else { return };
+    for i in v.sheet.seen(v.first, v.at.h) {
+        let r = v.sheet.place(i, v.first).offset(v.at.x, v.at.y);
+        let (top, bottom) = (r.y.max(v.at.y), r.bottom().min(v.at.bottom()));
+        let Some(l) = ui.st.lyrics.line(i).filter(|_| bottom - top > 8.0) else { continue };
+        let label = if l.text.is_empty() { tr("Music") } else { &l.text };
+        ui.spot(rect(r.x, top, r.w, bottom - top), label, 0.0, Act::Media(smooth_platform::media::Cmd::Seek(l.at))).glow = None;
     }
 }
 
-fn media(ui: &mut Ui, r: Rect) {
+fn media(ui: &mut Ui, r: Rect, words: f32) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
     ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
-    let mut a = r.inset(12.0, 12.0);
+    if words > 0.0 {
+        let at = rect(r.x + 16.0, r.y + MEDIA, r.w - 32.0, words - 4.0);
+        ui.out.lyrics = st.lyrics.verse(st, ui.p.shared(), at, c.text);
+    }
+    let mut a = rect(r.x, r.y, r.w, MEDIA).inset(12.0, 12.0);
     let cover = a.cut_left(92.0);
     match &st.cover {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),

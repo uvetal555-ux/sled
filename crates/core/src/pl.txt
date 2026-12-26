@@ -529,3 +529,5 @@ remove that copy = Usuń zainstalowaną kopię Smooth
 unknown option = Nieznana opcja
 5h = 5 godz.
 7d = 7 dni
+Lyrics = Tekst piosenki
+The name of the song goes to lrclib.net = Tytuł piosenki trafia do lrclib.net

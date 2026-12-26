@@ -609,6 +609,9 @@ impl App {
             }
             return;
         }
+        if self.leaf(n, slot, delta, (x, y)) {
+            return;
+        }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)

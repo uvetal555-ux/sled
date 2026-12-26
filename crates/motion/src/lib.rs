@@ -172,6 +172,14 @@ impl Motion {
     pub fn follow(&self) -> Option<Spring> {
         self.spring(22.0, 0.82)
     }
+    /// The words of a song moving up. What is further below follows a little later.
+    pub fn verse(&self, below: usize) -> Option<Spring> {
+        self.spring(13.0 / (1.0 + 0.09 * below.min(6) as f32), 1.0)
+    }
+    /// One of its lines lighting up.
+    pub fn verse_in(&self) -> Duration {
+        self.time(380.0)
+    }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
     }
