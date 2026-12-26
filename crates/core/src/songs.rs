@@ -307,9 +307,26 @@ fn trim(s: &str) -> &str {
     s.trim_matches(|c: char| !c.is_alphanumeric() && !"!?.)]$*".contains(c)).trim_start_matches(['.', '!', '?', ')', ']', '*']).trim()
 }
 
+/// "Lanterns (At Sea + Bass)": more bass is no part of a name.
+fn louder(s: &str) -> String {
+    let mut out = String::new();
+    for (i, piece) in s.split('+').enumerate() {
+        let rest = piece.trim_start();
+        let bass = i > 0 && rest.get(..4).is_some_and(|b| b.eq_ignore_ascii_case("bass"));
+        match rest.get(4..).filter(|r| bass && !r.starts_with(char::is_alphanumeric)) {
+            Some(r) => out.push_str(r),
+            None => {
+                out.push_str(if i > 0 { "+" } else { "" });
+                out.push_str(piece);
+            }
+        }
+    }
+    out
+}
+
 fn read(name: &str) -> Told {
     let mut t = Told::default();
-    let mut s = tidy(name);
+    let mut s = louder(&tidy(name));
     // What stands in brackets is a remark, or a part of the name.
     for (a, b) in [('(', ')'), ('[', ']'), ('{', '}'), ('|', '|')] {
         let mut from = 0;
@@ -322,7 +339,7 @@ fn read(name: &str) -> Told {
                 break;
             };
             let w = words(&s[i..j]);
-            if t.note(&w, At::Brackets).is_some() || a != '|' && w.iter().any(|w| is(&EXTRA, w) || is(&ALSO, w)) || w.is_empty() {
+            if t.note(&w, At::Brackets).is_some() || a != '|' && w.iter().enumerate().any(|(n, w)| is(&EXTRA, w) || is(&ALSO, w) && (n == 0 || !is(&["with", "при"], w))) || w.is_empty() {
                 // What follows is another part.
                 s.replace_range(i..=j, " | ");
                 from = i + 3;
@@ -510,7 +527,11 @@ impl Tune {
         }
         match parts.as_slice() {
             [] => {}
-            [t] => out.extend([any(&[t, channel]), any(&[t])]),
+            // What is in brackets may be half of the name, and other songs may be called like the first half.
+            [t] => {
+                let full = &self.told.parts[0];
+                out.extend([any(&[t, channel]), any(&[full]), title(full), any(&[t])]);
+            }
             // "Lanterns - Radio Edit" by the one who plays it.
             [a, b] => out.extend([any(&[lead(a), b]), any(&[a, channel]), title(b), title(a)]),
             [a, b, c, ..] => out.extend([any(&[lead(a), b]), any(&[b, c]), any(&[lead(a), c]), any(&[a, channel]), title(b)]),
@@ -530,7 +551,7 @@ impl Tune {
         // What comes after a dash may be "Live at Wembley", and then what comes before it has to be right as well.
         let told = |p: &Vec<String>| within(p, &self.said).is_some() || k.singers.iter().any(|s| alike(s, p));
         let mine = |i: usize| i == 0 || k.parts[..i].iter().all(told);
-        k.parts.iter().enumerate().filter(|(i, _)| mine(*i)).map(|(_, title)| self.sure_of(title, k)).max().unwrap_or(0)
+        k.parts.iter().enumerate().filter(|(i, _)| mine(*i)).map(|(_, title)| self.sure_of(title, k)).max().unwrap_or(0).max(self.sure_of(&k.full, k))
     }
     fn sure_of(&self, title: &[String], k: &Known) -> u32 {
         let Some(at) = within(title, &self.said) else { return 0 };
@@ -554,7 +575,8 @@ impl Tune {
     pub fn choose(&self, found: &[Entry]) -> Option<Words> {
         // Russian words in Latin letters are of no use to somebody who reads Russian names.
         let russian = !self.told.parts.is_empty() && self.told.parts.iter().all(|p| cyrillic(p));
-        let mut known: Vec<Known> = found.iter().filter_map(Known::new).collect();
+        // An upload is often there itself, but without words, and would hide the song that it was made of.
+        let mut known: Vec<Known> = found.iter().filter_map(Known::new).filter(|k| !k.lines.is_empty() || k.text.is_some()).collect();
         if russian {
             for k in &mut known {
                 if !in_russian(k.lines.iter().map(|l| l.text.as_str())) {
@@ -574,10 +596,6 @@ impl Tune {
         let mut mine: Vec<&Known> = rated.into_iter().filter(|r| r.0 == best).map(|r| r.1).collect();
         if best == 1 {
             mine = self.alone(mine)?;
-            // Somebody else may have a song of that name, but hardly one of that length.
-            if self.told.pace.is_none() && !self.told.mixed {
-                mine.retain(|k| (k.seconds - self.seconds).abs() <= APART);
-            }
         }
         let words = |k: &Known, by: f64| {
             let mut lines = k.lines.clone();
@@ -613,13 +631,41 @@ impl Tune {
         k.told.mixed == self.told.mixed || self.told.mixed && (k.seconds - self.seconds).abs() < 1.0
     }
     /// The title alone does not tell much. It has to be long, and nearly all songs of that name by the same singer.
-    fn alone<'a>(&self, mine: Vec<&'a Known>) -> Option<Vec<&'a Known>> {
+    fn alone<'a>(&self, mut mine: Vec<&'a Known>) -> Option<Vec<&'a Known>> {
+        // "Shut Up" is not "Shut Up (And Sleep With Me)".
+        let name = sound(&self.told.parts[0]);
+        if mine.iter().any(|k| alike(&k.full, &name)) {
+            mine.retain(|k| alike(&k.full, &name));
+        }
+        let long = mine.first()?.parts[0].concat().chars().count().max(if alike(&mine[0].full, &name) { name.concat().chars().count() } else { 0 });
         let shared = |a: &Known, b: &Known| a.singers.iter().any(|s| b.singers.iter().any(|o| alike(s, o)));
-        let same = |k: &Known| mine.iter().filter(|o| shared(o, k)).count();
-        let most = mine.iter().copied().max_by_key(|k| same(k))?;
-        let (n, long) = (same(most), most.parts[0].concat().chars().count());
-        let enough = n * 10 >= mine.len() * 6 && (n > 1 || long >= 14) && long >= 7;
-        enough.then(|| mine.iter().copied().filter(|k| shared(k, most)).collect())
+        // The songs of the one who has most of them, and how many there are of all.
+        let most = |from: &[&'a Known]| {
+            let of = |k: &Known| from.iter().copied().filter(|o| shared(o, k)).collect::<Vec<_>>();
+            from.iter().map(|k| of(k)).max_by_key(Vec::len).unwrap_or_default()
+        };
+        let mut own = most(&mine);
+        let enough = |n: usize, all: usize| n * 10 >= all * 6 && (n > 1 || long >= 14) && long >= 7;
+        if self.told.pace.is_some() || self.told.mixed {
+            return enough(own.len(), mine.len()).then_some(own);
+        }
+        // Somebody else may have a song of that name, but hardly one of that length.
+        let close = |all: &[&'a Known]| all.iter().copied().filter(|k| (k.seconds - self.seconds).abs() <= APART).collect::<Vec<_>>();
+        let near = close(&own);
+        if enough(own.len(), mine.len()) && !near.is_empty() {
+            return Some(near);
+        }
+        let near = close(&mine);
+        if long >= 14 && !near.is_empty() {
+            let one = most(&near);
+            return (one.len() == near.len()).then_some(one);
+        }
+        // An upload that does not say what was done to it. The words are the same all the same.
+        let many = own.len() * 10 >= mine.len() * 8;
+        own.retain(|k| (0.55..=1.75).contains(&(self.seconds / k.seconds)));
+        // Several questions may bring the same entry.
+        let apart = own.iter().map(|k| k.seconds.to_bits()).collect::<std::collections::HashSet<_>>().len();
+        (long >= 14 && apart >= 3 && many).then_some(own)
     }
 }
 
@@ -657,6 +703,8 @@ struct Known {
     whole: Vec<String>,
     /// Its names, brackets left out. One of them is the title.
     parts: Vec<Vec<String>>,
+    /// The first of them with what is in its brackets.
+    full: Vec<String>,
     /// Each on their own, and at last all together.
     singers: Vec<Vec<String>>,
     told: Told,
@@ -671,7 +719,9 @@ impl Known {
         let parts: Vec<_> = told.parts.iter().map(|p| sound(&bare(p))).filter(|p| !p.is_empty()).collect();
         let singers = singers(artist).iter().map(|s| sound(s)).chain([sound(&channel(artist))]).filter(|w| !w.is_empty()).collect();
         let lines = e.synced_lyrics.as_deref().map(parse).unwrap_or_default();
-        (!parts.is_empty()).then(|| Known { whole: sound(title), parts, singers, seconds: e.duration.unwrap_or(0.0), lines, text: e.plain_lyrics.clone(), told })
+        let full = told.parts.first().map(|p| sound(p)).unwrap_or_default();
+        let text = e.plain_lyrics.clone().filter(|t| !t.trim().is_empty());
+        (!parts.is_empty()).then(|| Known { whole: sound(title), parts, full, singers, seconds: e.duration.unwrap_or(0.0), lines, text, told })
     }
 }
 
@@ -738,7 +788,7 @@ mod tests {
         assert_eq!(q[0], format!("https://lrclib.net/api/search?q={}", encode("ада да")));
         let q = Tune::new("Lanterns", "The Quiet Hours - Topic", 61.6).questions();
         assert_eq!(q[0], "https://lrclib.net/api/get?track_name=Lanterns&artist_name=The%20Quiet%20Hours&duration=62");
-        assert!(q.iter().chain(&Tune::new("a - b - c - d (e remix)", "f", 99.0).questions()).count() <= 9);
+        assert!(q.iter().chain(&Tune::new("a - b - c - d (e remix)", "f", 99.0).questions()).count() <= 10);
     }
     #[test]
     fn a_slowed_song_has_the_words_of_the_song() {
@@ -837,6 +887,31 @@ mod tests {
         assert_eq!(near("Quiet Shore - Lanterns (slowed)", "x", 250.0, &[entry("Lanterns", "Quiet", 200.0, &TIMES)]), None);
         assert_eq!(near("lanterns - ada somebody slowed remix", "somebody", 250.0, &[entry("Lanterns", "Ada", 200.0, &TIMES)]), Some(true));
         assert_eq!(near("Lanterns At Sea", "Local Band", 120.0, &[entry("Lanterns At Sea", "Ada", 200.0, &TIMES), entry("Lanterns At Sea", "Ada", 201.0, &TIMES)]), None);
+    }
+    #[test]
+    fn uploads_that_do_not_say_who_sings() {
+        let near = |title: &str, artist: &str, seconds: f64, all: &[serde_json::Value]| Tune::new(title, artist, seconds).choose(&found(all)).map(|w| w.timed);
+        let song = |artist: &str, seconds: f64| entry("Lanterns Over The Sea", artist, seconds, &TIMES);
+        // The upload itself is known, but nobody has written its words down.
+        let empty = serde_json::json!({ "trackName": "lanterns over the sea - slowed", "artistName": "uploader", "duration": 220.0, "plainLyrics": " ", "syncedLyrics": null });
+        assert_eq!(near("lanterns over the sea - slowed", "uploader", 220.0, &[empty, song("Ada", 200.0), song("Ada", 201.0)]), Some(true));
+        // Three have such a song, but only one of this length.
+        let three = [song("Ada", 54.0), song("Ada", 61.0), song("Grace", 102.0), song("Grace", 102.0), song("Joan", 165.0)];
+        assert_eq!(near("Lanterns over the sea", "uploader", 53.5, &three), Some(true));
+        assert_eq!(near("Lanterns over the sea", "uploader", 130.0, &three), None);
+        assert_eq!(near("Lanterns over the sea", "uploader", 100.0, &[song("Ada", 100.0), song("Grace", 101.0)]), None);
+        // Of an unknown length, but by one singer: only the words.
+        assert_eq!(near("Lanterns over the sea", "uploader", 130.0, &[song("Ada", 200.0), song("Ada", 201.0), song("Ada", 202.0)]), Some(false));
+        // Found three times by three questions, but still only one.
+        assert_eq!(near("Lanterns over the sea", "uploader", 130.0, &[song("Ada", 200.0), song("Ada", 200.0), song("Ada", 200.0)]), None);
+        assert_eq!(near("Lanterns over the sea", "uploader", 60.0, &[song("Ada", 200.0), song("Ada", 201.0), song("Ada", 202.0)]), None);
+        // Half of the name is in brackets, and there is more bass.
+        let half = [entry("Lights (Out With The Sea)", "Ada", 186.0, &TIMES), entry("Lights", "Grace", 186.0, &TIMES), entry("Lights", "Joan", 186.0, &TIMES)];
+        let t = Tune::new("Lights (Out With The Sea + Bass)", "uploader", 186.0);
+        assert_eq!(t.choose(&found(&half)).map(|w| w.timed), Some(true));
+        assert!(t.questions().iter().any(|q| q.ends_with("track_name=lights%20out%20with%20the%20sea")));
+        assert_eq!(told("Lanterns (with Ada)").0, ["Lanterns"]);
+        assert_eq!(told("Ada + Bassline - Lanterns").0, ["Ada + Bassline", "Lanterns"]);
     }
     #[test]
     fn a_concert_is_another_recording() {
