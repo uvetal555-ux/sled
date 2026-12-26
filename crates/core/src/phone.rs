@@ -1,6 +1,7 @@
 //! One clipboard for the computer and a phone in the same network: what the phone sends, and which of the two has the
 //! newer thing. The phone cannot tell when something was copied there, only what.
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// More than this is not something to copy.
 pub const LARGEST: usize = 40 << 20;
@@ -120,17 +121,51 @@ pub fn brought(kind: &str, body: &[u8]) -> Brought {
     let Some(parts) = form(kind, body) else {
         return if picture(body).is_some() { Brought::Picture(body.to_vec()) } else { text(body).map_or_else(|| other(kind, body), Brought::Text) };
     };
-    if let Some(p) = parts.iter().find(|p| picture(p.1).is_some()) {
+    if let Some(p) = parts.iter().find(|p| picture(&p.1).is_some()) {
         return Brought::Picture(p.1.to_vec());
     }
-    let named = parts.iter().filter(|p| p.0 == "text").find_map(|p| text(p.1));
-    match named.or_else(|| parts.iter().find_map(|p| text(p.1).filter(|t| !code(t)))) {
+    let named = parts.iter().filter(|p| p.0 == "text").find_map(|p| text(&p.1));
+    match named.or_else(|| parts.iter().find_map(|p| text(&p.1).filter(|t| !code(t)))) {
         Some(t) => Brought::Text(t),
-        None => parts.iter().map(|p| other(&p.2, p.1)).find(|b| *b != Brought::Nothing).unwrap_or_default(),
+        None => parts.iter().map(|p| other(&p.2, &p.1)).find(|b| *b != Brought::Nothing).unwrap_or_default(),
     }
 }
-/// The names, contents and types of a form.
-fn form<'a>(kind: &str, body: &'a [u8]) -> Option<Vec<(String, &'a [u8], String)>> {
+/// A form without files comes as `text=two+words`, with everything unusual as `%D0`.
+fn plain_form(body: &[u8]) -> Option<Vec<Part<'_>>> {
+    let decode = |b: &[u8]| {
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            let code = b.get(i + 1..i + 3).filter(|h| b[i] == b'%' && h.iter().all(u8::is_ascii_hexdigit));
+            match code.and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()) {
+                Some(c) => {
+                    out.push(c);
+                    i += 3;
+                }
+                None => {
+                    out.push(if b[i] == b'+' { b' ' } else { b[i] });
+                    i += 1;
+                }
+            }
+        }
+        out
+    };
+    let parts: Vec<Part> = body
+        .split(|b| *b == b'&')
+        .filter_map(|p| {
+            let (name, value) = p.split_at(p.iter().position(|b| *b == b'=')?);
+            Some((String::from_utf8(decode(name)).ok()?, Cow::Owned(decode(&value[1..])), String::new()))
+        })
+        .collect();
+    // Some send anything under this type.
+    parts.iter().any(|p| p.0 == "text" || p.0 == "file").then_some(parts)
+}
+/// The name, content and type of a part of a form.
+type Part<'a> = (String, Cow<'a, [u8]>, String);
+fn form<'a>(kind: &str, body: &'a [u8]) -> Option<Vec<Part<'a>>> {
+    if kind.split(';').next().is_some_and(|k| k.trim().eq_ignore_ascii_case("application/x-www-form-urlencoded")) {
+        return plain_form(body);
+    }
     if !kind.get(..19)?.eq_ignore_ascii_case("multipart/form-data") {
         return None;
     }
@@ -145,7 +180,7 @@ fn form<'a>(kind: &str, body: &'a [u8]) -> Option<Vec<(String, &'a [u8], String)
             let head = String::from_utf8_lossy(&part[..h]).into_owned();
             let name = head.split("\r\n").filter(|l| l.get(..20).is_some_and(|k| k.eq_ignore_ascii_case("content-disposition:"))).find_map(|l| value(l, "name=")).unwrap_or_default();
             let kind = head.split("\r\n").filter_map(|l| l.split_once(':')).find(|(k, _)| k.eq_ignore_ascii_case("content-type")).map_or("", |(_, v)| v.trim());
-            out.push((name, &part[h + 4..end], kind.into()));
+            out.push((name, Cow::Borrowed(&part[h + 4..end]), kind.into()));
         }
         rest = &part[end + next.len()..];
     }
@@ -286,6 +321,22 @@ mod tests {
         for junk in [&b""[..], b"--x1", b"--x1\r\n", b"--x1\r\n\r\n", b"--x1\r\n\r\n--x1"] {
             assert_eq!(brought("multipart/form-data; boundary=x1", junk), Brought::Nothing);
         }
+    }
+    #[test]
+    fn takes_a_form_without_files() {
+        let sent = |b: &str| brought("application/x-www-form-urlencoded; charset=utf-8", b.as_bytes());
+        for (form, want) in [
+            ("text=%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82", "Привет"),
+            ("text=two+words%0D%0A1%2B1%3D2%26%25&more=x", "two words\r\n1+1=2&%"),
+            ("a=b&text=https%3A%2F%2Fexample.com%2F%3Fq%3D1", "https://example.com/?q=1"),
+            ("text=100%&x", "100%"),
+            ("text=%zz%4", "%zz%4"),
+            // Not a form at all.
+            ("only words", "only words"),
+        ] {
+            assert_eq!(sent(form), Brought::Text(want.into()), "{form}");
+        }
+        assert_eq!((sent("text="), sent("text=+")), (Brought::Nothing, Brought::Nothing));
     }
     #[test]
     fn the_newer_one_goes_over() {
