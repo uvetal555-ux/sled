@@ -8,12 +8,14 @@ use crate::views::topic;
 use smooth_compose::lyrics::{Sheet, Verse};
 use smooth_compose::painter::Shared;
 use smooth_core::color::Color;
-use smooth_core::lyrics::{choose, current, exact, names, similar, Line};
+use smooth_core::lyrics::{current, Line};
+use smooth_core::songs::{entries, Tune, Words};
 use smooth_core::Rect;
 use smooth_platform as os;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// A line lights up this much before it is sung, so that it is there in time.
@@ -25,6 +27,8 @@ const AGAIN: Duration = Duration::from_secs(60);
 /// Shorter is a jingle, longer is a concert or a talk.
 const SONG: std::ops::RangeInclusive<f64> = 30.0..=900.0;
 const KEPT: usize = 30;
+/// Counts the songs that were asked for. Only the last one matters.
+static ASKED: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Song {
@@ -45,79 +49,84 @@ impl Song {
 #[derive(Default)]
 pub struct Lyrics {
     song: Option<Song>,
-    lines: Rc<Vec<Line>>,
+    words: Rc<Words>,
     looking: bool,
     /// There were words a moment ago; the panel does not shrink before it is known that there are none now.
     held: bool,
     failed: Option<Instant>,
     /// The line somebody has turned to, and until when.
     peek: Option<(usize, Instant)>,
+    /// Where nobody knows the times: how far the words are from the guess, since somebody has turned to the right ones.
+    shift: f64,
     sheet: RefCell<Option<Rc<Sheet>>>,
-    known: VecDeque<(Song, Rc<Vec<Line>>)>,
+    known: VecDeque<(Song, Rc<Words>)>,
 }
 impl Lyrics {
     /// Is there a place for them in Home?
     pub fn shown(&self, st: &State) -> bool {
         let song = st.track.as_ref().and_then(Song::of);
         let mine = matches!((&self.song, &song), (Some(a), Some(b)) if a.same(b));
-        st.cfg.home.lyrics && song.is_some() && if mine { !self.lines.is_empty() || self.looking && self.held } else { self.held }
+        st.cfg.home.lyrics && song.is_some() && if mine { !self.words.lines.is_empty() || self.looking && self.held } else { self.held }
     }
     /// The typeface has changed.
     pub fn reset(&self) {
         self.sheet.take();
     }
     fn now(&self, st: &State) -> Option<usize> {
-        current(&self.lines, st.track.as_ref()?.now() + LEAD)
+        current(&self.words.lines, st.track.as_ref()?.now() + LEAD + self.shift)
     }
     pub fn verse(&self, st: &State, sh: &Shared, at: Rect, color: Color) -> Option<Verse> {
-        if self.lines.is_empty() {
+        let Words { lines, timed } = &*self.words;
+        if lines.is_empty() {
             return None;
         }
-        let sheet = self.sheet.borrow_mut().get_or_insert_with(|| Sheet::new(sh, self.lines.iter().map(|l| l.text.as_str()), at.w)).clone();
+        let sheet = self.sheet.borrow_mut().get_or_insert_with(|| Sheet::new(sh, lines.iter().map(|l| l.text.as_str()), at.w)).clone();
         let on = self.now(st);
-        let first = self.peek.map(|p| p.0).or(on).unwrap_or(0).min(self.lines.len() - 1);
-        Some(Verse { at, sheet, on, first, color })
+        let first = self.peek.map(|p| p.0).or(on).unwrap_or(0).min(lines.len() - 1);
+        Some(Verse { at, sheet, on: on.filter(|_| *timed), first, color, free: !timed })
     }
+    /// A line that is a way to its place in the song.
     pub fn line(&self, i: usize) -> Option<&Line> {
-        self.lines.get(i)
+        self.words.lines.get(i).filter(|_| self.words.timed)
     }
     /// Words for a picture of the program.
     pub fn demo(st: &State, lines: Vec<Line>) -> Lyrics {
-        Lyrics { song: st.track.as_ref().and_then(Song::of), lines: Rc::new(lines), held: true, ..Default::default() }
+        Lyrics { song: st.track.as_ref().and_then(Song::of), words: Rc::new(Words { lines, timed: true }), held: true, ..Default::default() }
     }
-    fn take(&mut self, lines: Rc<Vec<Line>>) {
-        self.held = !lines.is_empty();
-        (self.lines, self.looking, self.peek) = (lines, false, None);
+    fn take(&mut self, words: Rc<Words>) {
+        self.held = !words.lines.is_empty();
+        (self.words, self.looking, self.peek, self.shift) = (words, false, None, 0.0);
         self.sheet.take();
     }
 }
 
-/// Nothing when the network failed.
+/// It also tells whether the network has failed and there may be more. Words with the times of the singer end the search, others wait for better ones.
 fn look_up(link: &Link, song: Song) {
     let link = link.clone();
+    let mine = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
     os::util::thread("lyrics", move || {
-        let ask = || {
-            let mut failed = false;
-            let mut get = |url: String| match os::web::get(&url) {
-                Ok(t) => t,
+        let tune = Tune::new(&song.title, &song.artist, song.seconds);
+        let (mut found, mut best, mut failed) = (vec![], None, false);
+        for url in tune.questions() {
+            // Somebody skips through songs.
+            if ASKED.load(Ordering::Relaxed) != mine {
+                return;
+            }
+            match os::web::get(&url) {
+                Ok(t) => found.extend(entries(&t)),
                 Err(e) => {
                     failed |= !os::web::missing(&e);
-                    String::new()
-                }
-            };
-            let all = names(&song.title, &song.artist);
-            for n in &all {
-                for url in [exact(n, song.seconds), similar(n)] {
-                    let lines = choose(&get(url), n, song.seconds);
-                    if !lines.is_empty() {
-                        return Some(lines);
-                    }
+                    continue;
                 }
             }
-            (!failed).then(Vec::new)
-        };
-        let lines = ask();
-        link.send(Msg::Lyrics(song, lines));
+            best = tune.choose(&found);
+            if best.as_ref().is_some_and(|w| w.timed) {
+                break;
+            }
+        }
+        let words = best.unwrap_or_default();
+        failed &= !words.timed;
+        link.send(Msg::Lyrics(song, words, failed));
     });
 }
 
@@ -134,11 +143,15 @@ impl App {
             let known = l.known.iter().find(|k| k.0.same(&song)).map(|k| k.1.clone());
             (l.song, l.failed) = (Some(song.clone()), None);
             match known {
-                Some(lines) => l.take(lines),
+                Some(words) => l.take(words),
                 None => {
-                    let held = l.held;
-                    l.take(Default::default());
-                    (l.held, l.looking) = (held, true);
+                    // The second time, what there is stays until there is something better.
+                    if new {
+                        let held = l.held;
+                        l.take(Default::default());
+                        l.held = held;
+                    }
+                    l.looking = true;
                     look_up(&self.link, song);
                 }
             }
@@ -147,8 +160,8 @@ impl App {
         }
         let mut next = l.peek.map(|p| p.1);
         if let Some(t) = self.st.track.as_ref().filter(|t| t.playing) {
-            let at = t.now() + LEAD;
-            if let Some(line) = l.lines.get(l.lines.partition_point(|l| l.at <= at)) {
+            let at = t.now() + LEAD + l.shift;
+            if let Some(line) = l.words.lines.get(l.words.lines.partition_point(|l| l.at <= at)) {
                 let then = now + Duration::from_secs_f64((line.at - at).max(0.0) + 0.005);
                 next = Some(next.map_or(then, |n| n.min(then)));
             }
@@ -161,17 +174,20 @@ impl App {
         self.st.lyrics.peek.take_if(|p| Instant::now() >= p.1);
         self.dirty |= topic::MEDIA;
     }
-    pub fn sung(&mut self, song: Song, lines: Option<Vec<Line>>) {
+    pub fn sung(&mut self, song: Song, words: Words, failed: bool) {
         let l = &mut self.st.lyrics;
-        let failed = lines.is_none().then(|| Instant::now() + AGAIN);
-        let lines = Rc::new(lines.unwrap_or_default());
-        if failed.is_none() {
-            l.known.push_front((song.clone(), lines.clone()));
+        let words = Rc::new(words);
+        if !failed {
+            l.known.push_front((song.clone(), words.clone()));
             l.known.truncate(KEPT);
         }
         if l.song.as_ref().is_some_and(|s| s.same(&song)) {
-            l.take(lines);
-            l.failed = failed;
+            // Those that are there may already be in their place.
+            if words.timed || words.lines != l.words.lines && !(failed && words.lines.is_empty()) {
+                l.take(words);
+            }
+            l.held = !l.words.lines.is_empty();
+            (l.looking, l.failed) = (false, failed.then(|| Instant::now() + AGAIN));
             self.dirty |= topic::MEDIA;
         }
     }
@@ -195,10 +211,16 @@ impl App {
         let steps = self.turned / 60;
         self.turned -= steps * 60;
         let l = &self.st.lyrics;
-        if steps != 0 && !l.lines.is_empty() {
+        if steps != 0 && !l.words.lines.is_empty() {
             let from = l.peek.map(|p| p.0).or(l.now(&self.st)).unwrap_or(0) as i32;
-            let to = (from - steps).clamp(0, l.lines.len() as i32 - 1) as usize;
-            self.st.lyrics.peek = Some((to, Instant::now() + BACK));
+            let to = (from - steps).clamp(0, l.words.lines.len() as i32 - 1) as usize;
+            let now = self.st.track.as_ref().map(|t| t.now() + LEAD);
+            let l = &mut self.st.lyrics;
+            match now {
+                // The song goes on from here. A little more, so that it is not the line before.
+                Some(now) if !l.words.timed => l.shift = l.words.lines[to].at - now + 0.01,
+                _ => l.peek = Some((to, Instant::now() + BACK)),
+            }
             self.dirty |= topic::MEDIA;
         }
         true

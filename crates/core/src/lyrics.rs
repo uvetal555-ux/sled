@@ -1,6 +1,4 @@
-//! The words of a song, each line with the moment it is sung. They come from lrclib.net, which anybody can ask.
-use crate::search::encode;
-use serde::Deserialize;
+//! The words of a song, each line with the moment it is sung. [`crate::songs`] finds them.
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -12,12 +10,11 @@ pub struct Line {
 
 /// Music without words counts as a line of its own from this many seconds.
 const BREAK: f64 = 4.0;
-/// Two recordings of a song that differ by more than this are not the same one, and the words would come too early or
-/// too late.
-const APART: f64 = 3.0;
 /// A song has fewer lines than this, and each of them is shorter.
 const MOST: usize = 1000;
 const LONGEST: usize = 300;
+/// Words without times go by no faster than one line in so many seconds.
+const HASTE: f64 = 1.5;
 
 /// `[mm:ss.xx]`, or something else in brackets.
 fn time(tag: &str) -> Option<f64> {
@@ -82,92 +79,29 @@ fn breaks(all: Vec<Line>) -> Vec<Line> {
     out
 }
 
+/// Words that nobody has given times to. They are spread over the song, longer lines for longer.
+pub fn spread(text: &str, seconds: f64) -> Vec<Line> {
+    let lines: Vec<String> = text.lines().map(|l| l.trim().chars().take(LONGEST).collect::<String>()).filter(|l| !l.is_empty() && !headline(l)).take(MOST).collect();
+    let long = |l: &str| l.chars().count() as f64 + 12.0;
+    let all: f64 = lines.iter().map(|l| long(l)).sum();
+    // Songs begin and end with music.
+    let (mut at, per) = (seconds * 0.06, seconds * 0.86 / all.max(1.0));
+    let mut out = vec![];
+    for l in lines {
+        let time = (long(&l) * per).max(HASTE);
+        out.push(Line { at: if out.is_empty() { 0.0 } else { at }, text: l });
+        at += time;
+    }
+    out
+}
+/// `[Chorus]`: what somebody wrote between the words.
+fn headline(l: &str) -> bool {
+    l.starts_with('[') && l.ends_with(']')
+}
+
 /// The line that is being sung. Nothing before the first one.
 pub fn current(lines: &[Line], now: f64) -> Option<usize> {
     lines.partition_point(|l| l.at <= now).checked_sub(1)
-}
-
-/// What players and video sites add to the name of a song.
-fn extra(s: &str) -> bool {
-    const WORDS: [&str; 17] = ["official", "video", "audio", "lyric", "visuali", "remaster", "version", "edit", "feat", "ft.", "prod", "explicit", "клип", "премьера", "текст", "hd", "4k"];
-    let s = s.to_lowercase();
-    s.split(|c: char| !c.is_alphanumeric() && c != '.').any(|t| WORDS.iter().any(|w| t.starts_with(w)))
-}
-/// The same without brackets, after a dash. A song may be called "Video Games", so the last word decides.
-fn extra_end(s: &str) -> bool {
-    s.split_whitespace().rfind(|w| !w.bytes().all(|b| b.is_ascii_digit())).is_some_and(extra)
-}
-fn plain_title(t: &str) -> String {
-    let mut out = t.to_string();
-    for (a, b) in [('(', ')'), ('[', ']')] {
-        let mut from = 0;
-        while let Some(i) = out[from..].find(a).map(|i| i + from) {
-            let Some(j) = out[i..].find(b).map(|j| i + j) else { break };
-            if extra(&out[i..j]) {
-                out.replace_range(i..=j, "");
-            } else {
-                from = j + 1;
-            }
-        }
-    }
-    while let Some((name, _)) = out.rsplit_once(" - ").filter(|(_, r)| extra_end(r)) {
-        out = name.to_string();
-    }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-fn plain_artist(a: &str) -> String {
-    a.trim().trim_end_matches(" - Topic").trim_end_matches("VEVO").trim().to_string()
-}
-
-/// Titles and artists worth asking for, the most likely first. A video is often called "Artist - Song".
-pub fn names(title: &str, artist: &str) -> Vec<(String, String)> {
-    let (t, a) = (plain_title(title), plain_artist(artist));
-    let mut out = vec![];
-    let split = [" - ", " – ", " — "].iter().find_map(|d| t.split_once(d));
-    if let Some((who, song)) = split {
-        out.push((song.trim().to_string(), who.trim().to_string()));
-    }
-    out.push((t.clone(), a.clone()));
-    if let Some((first, _)) = a.split_once([',', '&', ';']) {
-        out.push((t.clone(), first.trim().to_string()));
-    }
-    out.retain(|(t, a)| !t.is_empty() && !a.is_empty());
-    out.dedup();
-    out
-}
-
-pub fn exact((title, artist): &(String, String), seconds: f64) -> String {
-    format!("https://lrclib.net/api/get?track_name={}&artist_name={}&duration={}", encode(title), encode(artist), seconds.round())
-}
-pub fn similar((title, artist): &(String, String)) -> String {
-    format!("https://lrclib.net/api/search?track_name={}&artist_name={}", encode(title), encode(artist))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-#[derive(Default)]
-struct Entry {
-    track_name: Option<String>,
-    artist_name: Option<String>,
-    duration: Option<f64>,
-    synced_lyrics: Option<String>,
-}
-
-/// Do these two mean the same? One of them may say more than the other.
-fn alike(a: &str, b: &str) -> bool {
-    let bare = |s: &str| s.to_lowercase().replace('ё', "е").chars().filter(|c| c.is_alphanumeric()).collect::<String>();
-    let (a, b) = (bare(a), bare(b));
-    !a.is_empty() && !b.is_empty() && (a.contains(&b) || b.contains(&a))
-}
-
-/// The words of this very recording from an answer with one entry or with many. Empty when there are none.
-pub fn choose(json: &str, (title, artist): &(String, String), seconds: f64) -> Vec<Line> {
-    let list = serde_json::from_str::<Vec<Entry>>(json).or_else(|_| serde_json::from_str::<Entry>(json).map(|e| vec![e])).unwrap_or_default();
-    let off = |e: &Entry| (e.duration.unwrap_or(f64::MAX) - seconds).abs();
-    let same = |a: &Option<String>, b: &str| a.as_deref().is_some_and(|a| alike(a, b));
-    let mut fit: Vec<&Entry> = list.iter().filter(|e| off(e) <= APART && same(&e.track_name, title) && same(&e.artist_name, artist)).collect();
-    fit.sort_by(|a, b| off(a).total_cmp(&off(b)));
-    fit.into_iter().filter_map(|e| e.synced_lyrics.as_deref()).map(parse).find(|l| !l.is_empty()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -175,9 +109,6 @@ mod tests {
     use super::*;
     fn line(at: f64, text: &str) -> Line {
         Line { at, text: text.into() }
-    }
-    fn name(t: &str, a: &str) -> (String, String) {
-        (t.into(), a.into())
     }
 
     #[test]
@@ -202,39 +133,12 @@ mod tests {
         assert_eq!(current(&[], 5.0), None);
     }
     #[test]
-    fn names_without_what_sites_add() {
-        assert_eq!(names("Lanterns (Official Video) [4K]", "The Quiet Hours - Topic"), [name("Lanterns", "The Quiet Hours")]);
-        assert_eq!(names("Lanterns - Remastered 2011", "The Quiet Hours"), [name("Lanterns", "The Quiet Hours")]);
-        assert_eq!(names("The Quiet Hours - Lanterns (Lyrics)", "Some Channel")[0], name("Lanterns", "The Quiet Hours"));
-        assert_eq!(names("Lanterns (Again)", "Ada, Grace"), [name("Lanterns (Again)", "Ada, Grace"), name("Lanterns (Again)", "Ada")]);
-        assert_eq!(names("The Quiet Hours - Lanterns - 2011 Remaster", "x")[0], name("Lanterns", "The Quiet Hours"));
-        assert_eq!(names("The Quiet Hours - Video Lanterns", "x")[0], name("Video Lanterns", "The Quiet Hours"));
-        assert_eq!(names("The Quiet Hours - Meditation (Meditation)", "x")[0], name("Meditation (Meditation)", "The Quiet Hours"));
-        assert_eq!(names("Lanterns", ""), []);
-        assert_eq!(names("(", "x"), [name("(", "x")]);
-    }
-    #[test]
-    fn asks_properly() {
-        assert_eq!(exact(&name("Да & нет", "A/B"), 61.6), "https://lrclib.net/api/get?track_name=%D0%94%D0%B0%20%26%20%D0%BD%D0%B5%D1%82&artist_name=A%2FB&duration=62");
-    }
-    #[test]
-    fn takes_only_the_same_recording() {
-        let e =
-            |t: &str, a: &str, d: f64, s: &str| serde_json::json!({ "trackName": t, "artistName": a, "duration": d, "syncedLyrics": if s.is_empty() { None } else { Some(format!("[00:01.00]{s}")) } });
-        let all = serde_json::json!([
-            e("Lanterns", "Quiet Hours", 200.0, ""),
-            e("Lanterns", "Quiet Hours", 230.0, "live"),
-            e("Lanterns", "Somebody Else", 200.0, "cover"),
-            e("Lanterns", "The Quiet Hours", 202.0, "near"),
-            e("Lanterns", "Quiet Hours", 201.0, "nearest"),
-        ])
-        .to_string();
-        let song = name("Lanterns", "The Quiet Hours");
-        assert_eq!(choose(&all, &song, 200.0)[0].text, "nearest");
-        assert_eq!(choose(&all, &song, 260.0), []);
-        assert_eq!(choose(&e("lanterns", "quiet hours", 200.0, "one").to_string(), &song, 200.0)[0].text, "one");
-        for junk in ["", "[]", "{}", "[1]", "null", r#"{"message":"Failed","statusCode":404}"#] {
-            assert_eq!(choose(junk, &song, 200.0), [], "{junk}");
-        }
+    fn spreads_words_over_the_song() {
+        let l = spread("[Verse]\nOne\n\n Two \nThree and quite a few words more", 200.0);
+        assert_eq!(l.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["One", "Two", "Three and quite a few words more"]);
+        assert!(l[0].at == 0.0 && l[1].at > 40.0 && l[2].at < 180.0 && l[1].at < l[2].at);
+        assert_eq!(spread("[Chorus]\n", 200.0), []);
+        // A short piece of a long song does not rush.
+        assert!(spread(&"word\n".repeat(100), 30.0)[99].at > 140.0);
     }
 }

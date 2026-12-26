@@ -886,7 +886,7 @@ impl App {
                 st.track = t;
                 self.dirty |= topic::MEDIA;
             }
-            Msg::Lyrics(song, lines) => self.sung(song, lines),
+            Msg::Lyrics(song, words, failed) => self.sung(song, words, failed),
             Msg::Levels(v) => {
                 st.levels = v;
                 for s in self.screens.iter().filter(|s| s.has_wave()) {

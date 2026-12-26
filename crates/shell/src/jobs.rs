@@ -25,7 +25,7 @@ pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     /// No lines: there are none. `None`: nobody could be asked.
-    Lyrics(crate::lyrics::Song, Option<Vec<smooth_core::lyrics::Line>>),
+    Lyrics(crate::lyrics::Song, smooth_core::songs::Words, bool),
     Players(Vec<os::media::Player>),
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),

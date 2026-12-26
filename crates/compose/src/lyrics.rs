@@ -74,10 +74,15 @@ pub struct Verse {
     /// The line in the middle of attention: the same one, unless somebody reads elsewhere.
     pub first: usize,
     pub color: Color,
+    /// Nobody knows when a line is sung, so none stands out.
+    pub free: bool,
 }
 impl Verse {
     /// How bright a line is.
     pub fn light(&self, i: usize) -> f32 {
+        if self.free {
+            return 0.78;
+        }
         if self.on == Some(i) {
             return 1.0;
         }
