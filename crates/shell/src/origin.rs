@@ -8,14 +8,12 @@ use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, LPARAM, WPARAM};
 use windows::Win32::System::Diagnostics::ToolHelp::*;
-use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// The names Smooth gives its window and its message, and the number that asks it to end.
 const HOST: PCWSTR = w!("SmoothShellHost");
 const CALL: PCWSTR = w!("SmoothShellCall");
 const QUIT: usize = 2;
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// What belongs to the running copy and not to the user.
 const NOT_OURS: [&str; 3] = ["update.json", "taskbar.txt", "crash.txt"];
 
@@ -69,8 +67,8 @@ pub fn step_in() -> bool {
     if std::env::var_os("SMOOTH_TEST").is_some() {
         return false;
     }
-    let starts = util::reg_text(HKEY_CURRENT_USER, RUN, ORIGIN).is_some();
-    if say(&question(starts), MB_YESNO | MB_ICONQUESTION) != IDYES {
+    // What starts with Windows is for the user to change, not for us.
+    if say(&question(crate::install::starts(ORIGIN)), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return false;
     }
     let mut pid = 0;
@@ -85,9 +83,6 @@ pub fn step_in() -> bool {
             return false;
         }
     }
-    if starts {
-        util::reg_delete(HKEY_CURRENT_USER, RUN, ORIGIN);
-    }
     true
 }
 
@@ -99,13 +94,16 @@ fn question(starts: bool) -> String {
     let (ask, start) = match i18n::language() {
         Lang::Ru => (
             "Сейчас работает Smooth, а две панели одновременно мешают друг другу. Закрыть Smooth и запустить Sled?",
-            "Smooth также перестанет запускаться вместе с Windows. Сама программа и её настройки останутся.",
+            "Smooth по-прежнему запускается вместе с Windows. Отключить это можно в Диспетчере задач, а Sled включается в его настройках.",
         ),
         Lang::Pl => (
             "Smooth jest uruchomiony, a dwa paski naraz przeszkadzają sobie nawzajem. Zamknąć Smooth i uruchomić Sled?",
-            "Smooth przestanie też uruchamiać się z systemem Windows. Sam program i jego ustawienia zostaną.",
+            "Smooth nadal uruchamia się z systemem Windows. Możesz to wyłączyć w Menedżerze zadań, a Sled włączyć w jego ustawieniach.",
         ),
-        _ => ("Smooth is running, and two bars at once get in each other's way. Close Smooth and start Sled?", "Smooth will also no longer start with Windows. The program and its settings stay."),
+        _ => (
+            "Smooth is running, and two bars at once get in each other's way. Close Smooth and start Sled?",
+            "Smooth still starts with Windows. You can turn that off in Task Manager, and turn Sled on in its settings.",
+        ),
     };
     if starts {
         format!("{ask}\n\n{start}")
