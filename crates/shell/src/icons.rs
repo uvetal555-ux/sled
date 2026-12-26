@@ -12,6 +12,12 @@ pub const FACE: &str = "face:";
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
 
+/// Wide pictures of games.
+pub const COVER: &str = "cover:";
+
+/// One of several in a file: its number, a comma, and the file.
+pub const INSIDE: &str = "inside:";
+
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix("preview:") {
@@ -25,6 +31,12 @@ pub fn load(key: &str) -> Option<Pixels> {
     }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();
+    }
+    if let Some(p) = key.strip_prefix(COVER) {
+        return image::load(p, 560).ok();
+    }
+    if let Some((n, p)) = key.strip_prefix(INSIDE).and_then(|k| k.split_once(',')) {
+        return apps::icon_in(p, n.parse().ok()?, SIZE.load(Relaxed));
     }
     if key.starts_with("tray:") || key.is_empty() {
         return None;

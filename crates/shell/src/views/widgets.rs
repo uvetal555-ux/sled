@@ -1,5 +1,6 @@
 //! The panels that open above the smaller islands.
 use super::bar::*;
+use super::offers;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
@@ -21,10 +22,13 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Weather => (400.0, 376.0),
         What::Windows(id) => {
-            let n = st.windows_on(id, ctx.monitor).len().max(1);
-            let cols = n.min(4) as f32;
-            let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
-            (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
+            let n = st.windows_on(id, ctx.monitor).len();
+            if n == 0 && offers::any(st, id) {
+                return offers::size(st, id, max);
+            }
+            let n = n.max(1);
+            let h = windows_height(st, id, n);
+            (n.min(4) as f32 * 236.0 + 20.0, (h + offers::below_height(&below(st, ctx, id, n), n.min(4))).min(max))
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
@@ -472,11 +476,33 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
     (matches.next().is_none() && (p.can_prev || p.can_play_pause || p.can_next)).then_some(p)
 }
 
+fn windows_height(st: &State, id: &str, n: usize) -> f32 {
+    n.div_ceil(4) as f32 * 176.0 + 20.0 + if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 }
+}
+/// What else the app offers, unless its windows need the room.
+fn below(st: &State, ctx: Ctx, id: &str, n: usize) -> Vec<offers::Piece> {
+    let v = offers::below(st, id, n.min(4));
+    if windows_height(st, id, n) + offers::below_height(&v, n.min(4)) > ctx.h - 90.0 {
+        vec![]
+    } else {
+        v
+    }
+}
+
 /// All windows of one app, as live pictures.
 fn app_windows(ui: &mut Ui, id: &str) {
     let (st, c) = (ui.st, ui.c);
     let list = st.windows_on(id, ui.ctx.monitor);
+    if list.is_empty() && offers::any(st, id) {
+        return offers::draw(ui, id);
+    }
     let mut area = ui.p.area();
+    let (n, cols) = (list.len().max(1), list.len().clamp(1, 4));
+    let more = below(st, ui.ctx, id, n);
+    if !more.is_empty() {
+        let r = area.cut_bottom(offers::below_height(&more, cols)).offset(0.0, -10.0);
+        offers::draw_below(ui, id, &more, rect(13.0, r.y, cols as f32 * 236.0 - 6.0, r.h), cols);
+    }
     let player = preview_player(st, id);
     if let Some(p) = player {
         let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);

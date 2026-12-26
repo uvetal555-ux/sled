@@ -3,6 +3,7 @@ pub mod bar;
 pub mod clips;
 pub mod home;
 pub mod menu;
+pub mod offers;
 pub mod phone;
 pub mod quick;
 pub mod settings;

@@ -200,6 +200,8 @@ pub struct App {
     pub focus_name: String,
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
+    /// The pointer rests on an app, and what that offers is not known yet.
+    pub waits: bool,
     /// Whose keyboard it was before a panel took it.
     before: isize,
     active: bool,
@@ -310,6 +312,7 @@ impl App {
             focus: None,
             focus_name: String::new(),
             soft: false,
+            waits: false,
             before: 0,
             passing: None,
             active: false,
@@ -610,7 +613,7 @@ impl App {
                 self.after(Tick::Look, 2000);
             }
             Tick::Cover => taskbar::cover(),
-            Tick::Tip => self.show_tip(),
+            Tick::Tip => self.rested(),
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
@@ -1045,6 +1048,7 @@ impl App {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
             }
+            Msg::Offers(id, j) => self.offered(id, j),
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));

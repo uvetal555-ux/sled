@@ -2,6 +2,7 @@
 use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
+use smooth_core::jumps::Game;
 use smooth_core::removal::{self, Entries, Entry, Remove};
 use smooth_core::tasks::Shortcut;
 use std::path::{Path, PathBuf};
@@ -187,31 +188,69 @@ fn steam_libs() -> Vec<PathBuf> {
     libs.retain(|p| seen.insert(p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()));
     libs
 }
+/// Wallpaper Engine and SteamVR: no games, but they start by themselves and would always be the last ones.
+const HELPERS: [&str; 2] = ["431960", "250820"];
+/// The installed Steam games played last, newest first.
+pub fn played(max: usize) -> Vec<Game> {
+    use smooth_core::feeds::vdf;
+    let mut out: Vec<Game> = vec![];
+    for (t, _) in manifests() {
+        let one = |k| vdf(&t, k).first().map(|v| v.to_string());
+        let (Some(id), Some(name), Some(at)) = (one("appid"), one("name"), one("LastPlayed").and_then(|v| v.parse::<i64>().ok())) else { continue };
+        if HELPERS.contains(&id.as_str()) {
+            continue;
+        }
+        let id = format!("{STEAM}{id}");
+        if at > 0 && !name.starts_with("Steamworks") && !out.iter().any(|g| g.id == id) {
+            out.push(Game { id, name, at: crate::util::to_local(at), cover: None });
+        }
+    }
+    out.sort_by_key(|g| std::cmp::Reverse(g.at));
+    out.truncate(max);
+    if let Some(g) = out.first_mut() {
+        g.cover = cover(&g.id[STEAM.len()..]);
+    }
+    out
+}
+/// The wide picture Steam shows a game with. Newer Steam keeps it one folder deeper.
+fn cover(app: &str) -> Option<String> {
+    let dir = PathBuf::from(reg_text(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath")?).join("appcache/librarycache");
+    let own = dir.join(app);
+    let deeper = std::fs::read_dir(&own).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir());
+    let mut all = std::iter::once(own.clone()).chain(deeper).flat_map(|d| ["library_header.jpg", "header.jpg"].map(|n| d.join(n))).chain([dir.join(format!("{app}_header.jpg"))]);
+    all.find(|p| p.is_file()).map(|p| p.to_string_lossy().replace('/', "\\"))
+}
+/// What Steam writes down about each installed game, and in which of its folders.
+fn manifests() -> Vec<(String, PathBuf)> {
+    let mut out = vec![];
+    for l in steam_libs() {
+        for f in std::fs::read_dir(l.join("steamapps")).into_iter().flatten().flatten() {
+            let n = f.file_name().to_string_lossy().into_owned();
+            if n.starts_with("appmanifest_") && n.ends_with(".acf") {
+                out.extend(std::fs::read_to_string(f.path()).map(|t| (t, l.clone())));
+            }
+        }
+    }
+    out
+}
 /// Installed Steam games.
 pub fn steam() -> Vec<App> {
     use smooth_core::feeds::vdf;
     let mut out: Vec<App> = vec![];
-    for l in steam_libs() {
-        for f in std::fs::read_dir(l.join("steamapps")).into_iter().flatten().flatten() {
-            let n = f.file_name().to_string_lossy().into_owned();
-            if !(n.starts_with("appmanifest_") && n.ends_with(".acf")) {
-                continue;
-            }
-            let Ok(t) = std::fs::read_to_string(f.path()) else { continue };
-            if let (Some(id), Some(name)) = (vdf(&t, "appid").first(), vdf(&t, "name").first()) {
-                let place = vdf(&t, "installdir").first().map(|d| l.join("steamapps/common").join(d).to_string_lossy().replace('/', "\\")).unwrap_or_default();
-                let remove = Remove::Steam(id.to_string());
-                let id = format!("{STEAM}{id}");
-                if !name.starts_with("Steamworks") && !out.iter().any(|a| a.id == id) {
-                    out.push(App { id, name: name.to_string(), place, remove, ..Default::default() });
-                }
+    for (t, l) in manifests() {
+        if let (Some(id), Some(name)) = (vdf(&t, "appid").first(), vdf(&t, "name").first()) {
+            let place = vdf(&t, "installdir").first().map(|d| l.join("steamapps/common").join(d).to_string_lossy().replace('/', "\\")).unwrap_or_default();
+            let remove = Remove::Steam(id.to_string());
+            let id = format!("{STEAM}{id}");
+            if !name.starts_with("Steamworks") && !out.iter().any(|a| a.id == id) {
+                out.push(App { id, name: name.to_string(), place, remove, ..Default::default() });
             }
         }
     }
     out
 }
 
-fn item(id: &str) -> Result<IShellItem> {
+pub(crate) fn item(id: &str) -> Result<IShellItem> {
     unsafe {
         let direct = id.contains(":\\") || id.starts_with("\\\\") || id.starts_with("::");
         let p = if direct { id.to_string() } else { format!("shell:AppsFolder\\{id}") };
@@ -252,6 +291,16 @@ fn drawn(it: &IShellItem, px: i32) -> Option<Pixels> {
         let p = image::from_hicon(h);
         let _ = DestroyIcon(h);
         p
+    }
+}
+/// One of the pictures in a program, a library or an icon file.
+pub fn icon_in(path: &str, index: i32, px: i32) -> Option<Pixels> {
+    unsafe {
+        let mut h = HICON::default();
+        SHDefExtractIconW(&HSTRING::from(path), index, 0, Some(&mut h), None, px as u32).ok().ok()?;
+        let p = image::from_hicon(h);
+        let _ = DestroyIcon(h);
+        p.map(image::trim)
     }
 }
 /// A small preview of a file: the picture itself, a page, a video frame, or else its icon.

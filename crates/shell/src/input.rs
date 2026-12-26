@@ -270,10 +270,13 @@ impl App {
         // Whoever has just called the bar is still looking for something, not pointing at it.
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
         let rest = if calling { 1000 } else { 450 };
-        let windows = match &spot {
-            Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
+        let app = match (&spot, hit) {
+            (Some((Act::App(id), _)), Some((_, Slot::Bar(_), _))) => Some(id.clone()),
             _ => None,
         };
+        // Whether an app that is closed offers anything takes a look to find out.
+        let unsure = app.as_ref().is_some_and(|a| self.unasked(a));
+        let windows = app.filter(|a| self.peeks(a));
         if self.soft {
             let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i)));
             match (&windows, self.panel()) {
@@ -286,24 +289,64 @@ impl App {
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),
             }
-            if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
+            if unsure {
+                self.after(Tick::Tip, 60);
+            } else if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
                 self.after(Tick::Tip, rest);
             }
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
-        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
+        } else if (windows.is_some() || unsure) && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
+        }
+    }
+    /// Whether an app shows more than its name: its windows, or what it offers.
+    fn peeks(&self, id: &str) -> bool {
+        self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) || crate::views::offers::any(&self.st, id)
+    }
+    fn unasked(&self, id: &str) -> bool {
+        self.st.cfg.bar.offers && !self.peeks(id) && !self.st.offers.contains_key(id)
+    }
+    /// The pointer has rested on something long enough. What an app offers is read now, and again every time.
+    pub fn rested(&mut self) {
+        if self.st.cfg.bar.offers {
+            if let Some(id) = self.pointed_app() {
+                crate::jobs::offers(&self.link, id);
+            }
+        }
+        self.show_tip();
+    }
+    fn pointed_app(&self) -> Option<String> {
+        let (win, slot @ Slot::Bar(_), Some(place)) = self.hover? else { return None };
+        match &self.screens[self.index(win)?].spot(slot, place)?.0.act {
+            Act::App(id) => Some(id.clone()),
+            _ => None,
+        }
+    }
+    pub fn offered(&mut self, id: String, j: smooth_core::jumps::Jumps) {
+        let first = !self.st.offers.contains_key(&id);
+        if self.st.offers.get(&id) == Some(&j) {
+            return;
+        }
+        self.st.offers.insert(id.clone(), j);
+        self.dirty |= topic::APPS;
+        // It was closed, and only this was missing to know what to show.
+        if first && self.waits && self.pointed_app().as_ref() == Some(&id) {
+            self.show_tip();
+        } else if self.soft && self.panel() == Some(&What::Windows(id.clone())) && !self.peeks(&id) {
+            self.close(false);
         }
     }
     fn hide_tip(&mut self) {
         self.cancel(Tick::Tip);
+        self.waits = false;
         if self.shown.tip.take().is_some() {
             self.dirty |= topic::VIEW;
         }
     }
-    /// The pointer has rested on something long enough.
-    pub fn show_tip(&mut self) {
+    fn show_tip(&mut self) {
+        self.waits = false;
         let Some((win, slot, Some(place))) = self.hover else { return };
         let Some(n) = self.index(win) else { return };
         if !matches!(self.grab, Grab::None) || self.shown.menu.is_some() {
@@ -312,8 +355,13 @@ impl App {
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         let mon = self.screens[n].m.id;
         if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
-            if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
+            if self.unasked(id) {
+                self.waits = true;
+                return;
+            }
+            if self.peeks(id) {
                 if self.soft || self.shown.panel.is_none() {
+                    self.cancel(Tick::Unhover);
                     self.open_soft(What::Windows(id.clone()), mon, r);
                 }
                 return;

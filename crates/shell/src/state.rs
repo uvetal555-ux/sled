@@ -7,6 +7,7 @@ use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
+use smooth_core::jumps::{Jump, Jumps};
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
@@ -154,6 +155,8 @@ pub enum Act {
     Windows(String),
     Launch(String),
     Admin(String),
+    /// Something the app with this id offers.
+    Jump(String, Jump),
     NewWindow(String),
     Pin(String),
     Unpin(String),
@@ -382,6 +385,8 @@ pub struct State {
 
     pub track: Option<os::media::Track>,
     pub lyrics: crate::lyrics::Lyrics,
+    /// What apps offer, for those that were asked.
+    pub offers: HashMap<String, Jumps>,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
@@ -476,6 +481,7 @@ impl State {
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
+            offers: Default::default(),
             players: vec![],
             cover: None,
             levels: Default::default(),

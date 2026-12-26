@@ -597,3 +597,6 @@ Copy on one, tap the back of the iPhone twice, paste on the other = Kopiuj na je
 Show = Pokaż
 Set up = Skonfiguruj
 The iPhone you have set up gets what you copy, straight through your own network, each time you tap its back. = Skonfigurowany iPhone dostaje to, co kopiujesz, prosto przez twoją sieć, za każdym razem, gdy stukasz w jego tył.
+Quick actions while pointing = Szybkie akcje po wskazaniu
+Recent games and files, new windows and whatever else an app offers = Ostatnie gry i pliki, nowe okna i inne akcje programu
+Play it = Graj

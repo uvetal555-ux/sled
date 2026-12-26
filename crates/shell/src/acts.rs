@@ -59,6 +59,15 @@ impl App {
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
+            Act::Jump(id, j) => {
+                self.expect();
+                self.close(false);
+                self.starts(&id);
+                let exe = self.st.app(&id).map(|a| a.target.clone()).unwrap_or_default();
+                util::thread("launch", move || {
+                    smooth_platform::jumps::open(&j, (&id, &exe));
+                });
+            }
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();

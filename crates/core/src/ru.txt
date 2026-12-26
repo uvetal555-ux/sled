@@ -597,3 +597,6 @@ Copy on one, tap the back of the iPhone twice, paste on the other = Скопир
 Show = Показать
 Set up = Настроить
 The iPhone you have set up gets what you copy, straight through your own network, each time you tap its back. = Настроенный iPhone получает скопированное напрямую через вашу сеть, каждый раз когда вы стучите по его крышке.
+Quick actions while pointing = Быстрые действия при наведении
+Recent games and files, new windows and whatever else an app offers = Недавние игры и файлы, новые окна и другое, что предлагает программа
+Play it = Играть

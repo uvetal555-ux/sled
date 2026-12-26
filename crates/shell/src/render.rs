@@ -12,6 +12,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
+use smooth_core::jumps::{Game, Jump, Jumps};
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, Sort, StashKind};
@@ -176,6 +177,27 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into()),
+        "offers" | "offers-files" | "offers-windows" | "offers-music" => {
+            let one = |t: &str, f: &str, n| Jump { title: t.into(), target: f.into(), icon: (if n < 0 { String::new() } else { r"C:\Windows\System32\shell32.dll".into() }, n), ..Default::default() };
+            let ago = |d: i64| st.now - d * 86400;
+            let game = |id: &str, name: &str, d| Game { id: id.into(), name: name.into(), at: ago(d), cover: (d == 1).then(|| r"C:\Windows\Web\Wallpaper\ThemeB\img25.jpg".into()) };
+            let mut j = Jumps { tasks: vec![one(tr("New window"), "", 2), one(tr("Settings"), "", 21)], ..Default::default() };
+            if name == "offers" {
+                j.games = vec![game("Notes", "Harbour Lights", 1), game("MSEdge", "Paper Planes", 3), game("Notes", "The Long Way Home to the Lighthouse", 12), game("MSEdge", "Tide", 400)];
+            } else {
+                j.recent = vec![
+                    one("Packing list.txt", r"C:\Windows\win.ini", -1),
+                    one("Projects", r"C:\Windows", -1),
+                    one("A letter with quite a long name that does not fit.txt", r"C:\Windows\win.ini", -1),
+                ];
+            }
+            let id = if name == "offers-music" { "MSEdge" } else { "Notes" };
+            if name != "offers-windows" {
+                st.wins.retain(|w| st.owner.get(&w.hwnd).is_some_and(|o| o != "Notes"));
+            }
+            st.offers.insert(id.into(), j);
+            What::Windows(id.into())
+        }
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
             st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });

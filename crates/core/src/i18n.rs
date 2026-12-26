@@ -163,6 +163,9 @@ pub fn dates(a: crate::date::Date, b: crate::date::Date) -> String {
         Lang::Pl => format!("{} {}", d.d, MONTHS_PL[i(d)]),
         _ => format!("{} {}", MONTHS[i(d)], d.d),
     };
+    if a == b {
+        return day(a);
+    }
     match (a.m == b.m, language()) {
         (true, Lang::Ru | Lang::Pl) => format!("{}–{}", a.d, day(b)),
         (true, _) => format!("{}–{}", day(a), b.d),
