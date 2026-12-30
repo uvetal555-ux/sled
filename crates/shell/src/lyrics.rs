@@ -265,4 +265,34 @@ mod tests {
         assert!(s(200.0).same(&s(201.4)) && !s(200.0).same(&s(204.0)));
         assert!(!s(200.0).same(&Song { title: "Other".into(), ..s(200.0) }));
     }
+    #[test]
+    fn the_pill_gets_the_lines_of_this_song_only_and_no_guesses() {
+        let track = |title: &str| os::media::Track {
+            app: "player.exe".into(),
+            title: title.into(),
+            artist: "The Quiet Hours".into(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 200.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: true,
+            sources: 1,
+            source: None,
+        };
+        let line = |at, text: &str| Line { at, text: text.into() };
+        let (now, other) = (track("Lanterns"), track("Harbour"));
+        let mut l = Lyrics { song: Song::of(&now), looking: true, ..Default::default() };
+        assert!(l.sung(&now).is_none(), "nobody knows yet");
+        l.take(Rc::new(Words { lines: vec![line(0.1, "First"), line(12.0, "Second")], timed: true }));
+        let said: Vec<_> = l.sung(&now).unwrap().iter().map(|l| (l.at, l.text.clone())).collect();
+        assert_eq!(said, [(0.0, "First".into()), (12.0 - LEAD, "Second".into())]);
+        assert!(l.sung(&other).is_none());
+        l.take(Rc::new(Words { lines: vec![line(0.0, "First")], timed: false }));
+        assert!(l.sung(&now).unwrap().is_empty(), "it would be a guess");
+        l.take(Default::default());
+        assert!(l.sung(&now).unwrap().is_empty());
+    }
 }
