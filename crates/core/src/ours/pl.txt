@@ -110,3 +110,4 @@ Liked songs = Polubione utwory
 Listening history = Historia słuchania
 Turn the microphone off = Wyłącz mikrofon
 Turn the microphone on = Włącz mikrofon
+Lyrics come from lrclib.net, unless you switch them off. It is told the title, the artist and the length of a song whose words are on the screen. = Teksty piosenek pochodzą z lrclib.net, o ile ich nie wyłączysz. Serwis dostaje tytuł, wykonawcę i długość piosenki, której tekst widać na ekranie.

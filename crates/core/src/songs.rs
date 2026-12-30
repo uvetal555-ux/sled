@@ -1,7 +1,7 @@
 //! Which song is playing, and which of the words that lrclib.net knows belong to it. What people upload is called in every
 //! possible way, is slowed down, sped up and mixed anew, and says who uploaded it in place of who sings.
-use crate::lyrics::{parse, spread, Line};
 use crate::search::encode;
+use crate::words::{parse, spread, Line};
 use serde::Deserialize;
 
 /// Two recordings of a song that differ by more than this are not the same one, and the words would come too early or

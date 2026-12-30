@@ -3,8 +3,8 @@
 //! is a secret, and without it there is nothing to be had here.
 use crate::app::{file, App};
 use crate::jobs::{keep_picture, Link, Msg};
+use crate::sealed;
 use crate::state::*;
-use crate::vault;
 use crate::views::topic;
 use serde::{Deserialize, Serialize};
 use smooth_core::i18n::{language_code, tr};
@@ -131,7 +131,7 @@ impl Desk for Real {
             Clip::Png(b) => Thing::picture(b),
             // One picture in a folder is a picture too.
             Clip::Files(f) => match &f[..] {
-                [one] if looks_like_picture(one) && std::fs::metadata(one).is_ok_and(|m| m.is_file() && m.len() <= LARGEST as u64) => Thing::picture(std::fs::read(one).ok()?),
+                [one] if looks_like_picture(one) && std::fs::metadata(one).is_ok_and(|m| m.is_file() && m.len() <= LARGEST as u64) => Thing::picture(os::vault::read(one).ok()?),
                 _ => None,
             },
         }
@@ -141,12 +141,12 @@ impl Desk for Real {
             Thing::Text(t) => (StashKind::Text(t.clone()), None),
             Thing::Picture(p, file) => {
                 let whole = file.as_ref().filter(|f| f.1 == "image/png" && p.w.max(p.h) < SIDE).map(|f| &f.0[..]);
-                let Some(c) = keep_picture(p, whole, "") else { return false };
-                (c.kind, c.picture.map(|p| Picture { shot: false, ..p }))
+                let Some(c) = keep_picture(p, whole, false) else { return false };
+                (c.kind, c.picture)
             }
         };
         let put = put.then(|| match &kind {
-            StashKind::Image(p) => std::fs::read(p).ok().map(Clip::Png),
+            StashKind::Image(p) => os::vault::read(p).ok().map(Clip::Png),
             _ => t.text().map(Clip::Text),
         });
         let put = match put {
@@ -164,7 +164,7 @@ impl Desk for Real {
         lock(&self.0).send(Msg::Phone(c));
     }
     fn remember(&self, both: &Option<Print>) {
-        let _ = vault::save(&last(), both);
+        let _ = sealed::save(&last(), both);
     }
 }
 fn looks_like_picture(path: &str) -> bool {
@@ -446,9 +446,9 @@ impl App {
         // Automatic checks have no business in the network.
         let at = if self.run.hands_off { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED };
         let open = |k: &Kept, both| Door::open(at, k, both, Real::new(&self.link)).ok();
-        let k: Kept = vault::load(&kept());
+        let k: Kept = sealed::load(&kept());
         if k.token.len() == 32 {
-            let both: Option<Print> = vault::load(&last());
+            let both: Option<Print> = sealed::load(&last());
             self.st.phone.paired = both.is_some();
             // The phone knows only this address, so another one would be of no use.
             self.door = open(&k, both);
@@ -457,7 +457,7 @@ impl App {
             self.door = (0..5).find_map(|_| {
                 let k = Kept::new()?;
                 let d = open(&k, None)?;
-                vault::save(&kept(), &k).is_ok().then_some(d)
+                sealed::save(&kept(), &k).is_ok().then_some(d)
             });
         }
         self.st.phone.failed = self.door.is_none();
@@ -466,8 +466,8 @@ impl App {
     /// Everybody who had the old address is out.
     pub fn new_phone(&mut self) {
         self.door = None;
-        let _ = vault::save(&kept(), &Kept::default());
-        let _ = vault::save(&last(), &None::<Print>);
+        let _ = sealed::save(&kept(), &Kept::default());
+        let _ = sealed::save(&last(), &None::<Print>);
         self.answer_phone();
     }
     /// The computer may have another address by now.

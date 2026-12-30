@@ -110,3 +110,4 @@ Liked songs = Любимые треки
 Listening history = История прослушивания
 Turn the microphone off = Выключить микрофон
 Turn the microphone on = Включить микрофон
+Lyrics come from lrclib.net, unless you switch them off. It is told the title, the artist and the length of a song whose words are on the screen. = Тексты песен берутся с lrclib.net, если вы их не выключили. Сайт получает название, исполнителя и длительность песни, текст которой показан на экране.

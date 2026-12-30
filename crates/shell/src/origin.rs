@@ -1,7 +1,7 @@
 //! Living next to Smooth, the program this is a fork of: its settings are taken over once, and only one
 //! of the two may look after the taskbar.
 use smooth_core::{i18n, APP, ORIGIN};
-use smooth_platform::util;
+use smooth_platform::{util, vault};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING, PCWSTR};
@@ -35,13 +35,15 @@ fn take_over(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 /// What was copied names its pictures with the whole path. They have come along, so it should name ours.
 fn move_pictures(list: &Path, from: &Path, to: &Path) -> std::io::Result<()> {
-    let text = match std::fs::read_to_string(list) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        text => text?,
+    use std::io::ErrorKind;
+    let text = match vault::read(list) {
+        // Sealed by somebody else, it is of no use to anybody here. The rest is.
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => return Ok(()),
+        text => String::from_utf8_lossy(&text?).into_owned(),
     };
     // As it is written inside the quotes of a JSON file.
     let written = |p: &Path| p.join("stash").join("").to_string_lossy().replace('\\', r"\\");
-    std::fs::write(list, text.replace(&written(from), &written(to)))
+    std::fs::write(list, vault::seal(text.replace(&written(from), &written(to)).into_bytes()))
 }
 fn copy(from: &Path, to: &Path, without: &[&str]) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
@@ -67,7 +69,7 @@ pub fn step_in() -> bool {
         return false;
     }
     // What starts with Windows is for the user to change, not for us.
-    if say(&question(crate::install::starts(ORIGIN)), MB_YESNO | MB_ICONQUESTION) != IDYES {
+    if say(&question(crate::install::begins(ORIGIN)), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return false;
     }
     let mut pid = 0;
@@ -160,12 +162,13 @@ mod tests {
             std::fs::write(from.join(f), f).unwrap();
         }
         let picture = |home: &Path| vec![home.join("stash").join("1.png"), "C:\\Smooth\\stash.png".into()];
-        smooth_core::store::save(&from.join("stash.json"), &picture(&from)).unwrap();
+        let read = |home: &Path| smooth_core::store::load_with::<Vec<std::path::PathBuf>>(&home.join("stash.json"), vault::unseal);
+        std::fs::write(from.join("stash.json"), vault::seal(serde_json::to_vec(&picture(&from)).unwrap())).unwrap();
         take_over(&from, &to).unwrap();
         assert_eq!(std::fs::read_to_string(to.join("stash/1.png")).unwrap(), "stash/1.png");
         assert!(to.join("config.toml").exists());
-        assert_eq!(smooth_core::store::load::<Vec<std::path::PathBuf>>(&to.join("stash.json")), picture(&to));
-        assert_eq!(smooth_core::store::load::<Vec<std::path::PathBuf>>(&from.join("stash.json")), picture(&from));
+        assert_eq!(read(&to), picture(&to));
+        assert_eq!(read(&from), picture(&from));
         assert!(!to.join("update.json").exists() && !to.join("taskbar.txt").exists());
         assert!(from.join("update.json").exists() && !to.with_extension("part").exists());
         std::fs::remove_dir_all(dir).unwrap();

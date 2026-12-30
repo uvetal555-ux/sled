@@ -8,14 +8,15 @@ use crate::views::topic;
 use smooth_compose::lyrics::{Sheet, Verse};
 use smooth_compose::painter::Shared;
 use smooth_core::color::Color;
-use smooth_core::lyrics::{current, Line};
 use smooth_core::songs::{entries, Tune, Words};
+use smooth_core::words::{current, Line};
 use smooth_core::Rect;
 use smooth_platform as os;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A line lights up this much before it is sung, so that it is there in time.
@@ -97,6 +98,15 @@ impl Lyrics {
     pub fn demo(st: &State, lines: Vec<Line>) -> Lyrics {
         Lyrics { song: st.track.as_ref().and_then(Song::of), words: Rc::new(Words { lines, timed: true }), held: true, ..Default::default() }
     }
+    /// The same words for the pill, which shows one line at a time. A guess would be wrong there half of the time. An
+    /// empty list: there are none.
+    pub fn sung(&self, t: &os::media::Track) -> Option<Arc<[smooth_core::lyrics::Line]>> {
+        if !self.song.as_ref().zip(Song::of(t)).is_some_and(|(a, b)| a.same(&b)) || self.looking && self.words.lines.is_empty() {
+            return None;
+        }
+        let lines = self.words.lines.iter().filter(|_| self.words.timed);
+        Some(lines.map(|l| smooth_core::lyrics::Line { at: (l.at - LEAD).max(0.0), text: l.text.clone() }).collect())
+    }
     fn take(&mut self, words: Rc<Words>) {
         self.held = !words.lines.is_empty();
         (self.words, self.looking, self.peek, self.shift) = (words, false, None, 0.0);
@@ -105,10 +115,11 @@ impl Lyrics {
 }
 
 /// It also tells whether the network has failed and there may be more. Words with the times of the singer end the search, others wait for better ones.
-fn look_up(link: &Link, song: Song) {
+fn look_up(link: &Link, song: Song, patience: Duration) {
     let link = link.clone();
     let mine = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
     os::util::thread("lyrics", move || {
+        std::thread::sleep(patience);
         let tune = Tune::new(&song.title, &song.artist, song.seconds);
         let (mut found, mut best, mut failed) = (vec![], None, false);
         for url in tune.questions() {
@@ -135,13 +146,20 @@ fn look_up(link: &Link, song: Song) {
 }
 
 impl App {
-    /// See to it that the words of the song are there while Home is open, and know when the next line comes.
+    /// See to it that the words of the song are there while somebody can see them, and know when the next line comes.
     pub fn sing(&mut self) {
-        self.cancel(Tick::Lyrics);
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) && self.st.cfg.home.media && self.st.cfg.home.lyrics;
-        let Some(song) = self.st.track.as_ref().filter(|_| home).and_then(Song::of) else { return };
+        self.cancel(Tick::Words);
+        let cfg = &self.st.cfg;
+        let card = match self.shown.panel.as_ref().map(|p| &p.what) {
+            Some(What::Home) => cfg.home.media,
+            Some(What::Player) => true,
+            _ => false,
+        };
+        let panel = card && (cfg.home.lyrics || cfg.pill.lyrics);
+        let pill = cfg.pill.lyrics && !self.run.hands_off && self.sees_music() && self.st.music().is_some_and(|t| t.playing);
+        let Some(song) = self.st.track.as_ref().filter(|_| panel || pill).and_then(Song::of) else { return };
         let now = Instant::now();
-        let l = &mut self.st.lyrics;
+        let l = &mut self.st.words;
         let new = !l.song.as_ref().is_some_and(|s| s.same(&song));
         if new || l.failed.is_some_and(|t| now >= t) {
             let known = l.known.iter().find(|k| k.0.same(&song)).map(|k| k.1.clone());
@@ -156,11 +174,16 @@ impl App {
                         l.held = held;
                     }
                     l.looking = true;
-                    look_up(&self.link, song);
+                    // Whoever skips through a list with the pill in view wants none of them.
+                    look_up(&self.link, song, if panel { Duration::ZERO } else { Duration::from_millis(1200) });
                 }
             }
             // What has just been painted did not know of this.
-            return self.after(Tick::Lyrics, 0);
+            return self.after(Tick::Words, 0);
+        }
+        // The pill has a clock of its own.
+        if !panel {
+            return;
         }
         let mut next = l.peek.map(|p| p.1);
         if let Some(t) = self.st.track.as_ref().filter(|t| t.playing) {
@@ -171,15 +194,16 @@ impl App {
             }
         }
         if let Some(t) = next {
-            self.at(Tick::Lyrics, t);
+            self.at(Tick::Words, t);
         }
     }
-    pub fn next_line(&mut self) {
-        self.st.lyrics.peek.take_if(|p| Instant::now() >= p.1);
+    pub fn next_words(&mut self) {
+        self.st.words.peek.take_if(|p| Instant::now() >= p.1);
+        self.lyrics();
         self.dirty |= topic::MEDIA;
     }
     pub fn sung(&mut self, song: Song, words: Words, failed: bool) {
-        let l = &mut self.st.lyrics;
+        let l = &mut self.st.words;
         let words = Rc::new(words);
         if !failed {
             l.known.push_front((song.clone(), words.clone()));
@@ -192,12 +216,13 @@ impl App {
             }
             l.held = !l.words.lines.is_empty();
             (l.looking, l.failed) = (false, failed.then(|| Instant::now() + AGAIN));
+            self.lyrics();
             self.dirty |= topic::MEDIA;
         }
     }
     /// The place in the song was chosen by hand.
     pub fn sing_from(&mut self, at: f64) {
-        self.st.lyrics.peek = None;
+        self.st.words.peek = None;
         if let Some(t) = &mut self.st.track {
             (t.position, t.at) = (at, Instant::now());
         }
@@ -214,12 +239,12 @@ impl App {
         self.turned += delta;
         let steps = self.turned / 60;
         self.turned -= steps * 60;
-        let l = &self.st.lyrics;
+        let l = &self.st.words;
         if steps != 0 && !l.words.lines.is_empty() {
             let from = l.peek.map(|p| p.0).or(l.now(&self.st)).unwrap_or(0) as i32;
             let to = (from - steps).clamp(0, l.words.lines.len() as i32 - 1) as usize;
             let now = self.st.track.as_ref().map(|t| t.now() + LEAD);
-            let l = &mut self.st.lyrics;
+            let l = &mut self.st.words;
             match now {
                 // The song goes on from here. A little more, so that it is not the line before.
                 Some(now) if !l.words.timed => l.shift = l.words.lines[to].at - now + 0.01,

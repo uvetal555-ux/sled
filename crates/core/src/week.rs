@@ -37,8 +37,8 @@ impl Heard {
         self.days.retain(|k, _| *k >= oldest);
     }
     /// The week that is over and has not been told about, by its first day.
-    pub fn due(&self, screen: &ScreenTime, today: Date, monday: bool) -> Option<Date> {
-        let this = today.week_start(monday);
+    pub fn due(&self, screen: &ScreenTime, today: Date, first: usize) -> Option<Date> {
+        let this = today.week_start(first);
         let last = this.add(-7);
         // The week may begin on another day since then.
         let told = (-1..7).any(|i| self.told == this.add(i).key());
@@ -155,18 +155,18 @@ mod tests {
     fn told_once_a_week() {
         let mut screen = ScreenTime::default();
         let mut heard = Heard::default();
-        assert_eq!(heard.due(&screen, MONDAY.add(7), true), None);
+        assert_eq!(heard.due(&screen, MONDAY.add(7), 0), None);
         screen.add(MONDAY.add(3), "Edge", 60);
-        assert_eq!(heard.due(&screen, MONDAY.add(5), true), None);
-        assert_eq!(heard.due(&screen, MONDAY.add(9), true), Some(MONDAY));
+        assert_eq!(heard.due(&screen, MONDAY.add(5), 0), None);
+        assert_eq!(heard.due(&screen, MONDAY.add(9), 0), Some(MONDAY));
         heard.told = MONDAY.add(7).key();
-        assert_eq!(heard.due(&screen, MONDAY.add(10), true), None);
-        assert_eq!(heard.due(&screen, MONDAY.add(14), true), None);
+        assert_eq!(heard.due(&screen, MONDAY.add(10), 0), None);
+        assert_eq!(heard.due(&screen, MONDAY.add(14), 0), None);
         // The week begins on Sunday from now on, or no longer does.
         screen.add(MONDAY.add(-1), "Edge", 60);
-        assert_eq!(heard.due(&screen, MONDAY.add(10), false), None);
+        assert_eq!(heard.due(&screen, MONDAY.add(10), 6), None);
         heard.told = MONDAY.add(6).key();
-        assert_eq!(heard.due(&screen, MONDAY.add(10), true), None);
+        assert_eq!(heard.due(&screen, MONDAY.add(10), 0), None);
     }
     #[test]
     fn a_play_is_more_than_a_moment() {

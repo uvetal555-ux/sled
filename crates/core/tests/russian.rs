@@ -8,12 +8,12 @@ fn our_texts_in_every_language() {
     let week = |m, d| dates(Date::new(2026, m, d), Date::new(2026, m, d).add(6));
     let plays = |n| plural(n, "play", "plays");
     let today = Date::new(2026, 5, 14);
-    let ago = |n: i64| smooth_core::jumps::day(today.add(-n).at(600), today);
+    let ago = |n: i64| smooth_core::offers::day(today.add(-n).at(600), today);
 
     set_language("ru");
     assert_eq!((tr("Night light"), tr("Your week")), ("Ночной свет", "Итоги недели"));
     assert_eq!(tr("Update Smooth"), "Обновить Sled");
-    assert_eq!(smooth_core::calc::eval("25% от 200", true), Some(50.0));
+    assert_eq!(smooth_core::calc::eval("25% от 200", true, false), Some(50.0));
     assert!(smooth_core::search::score("учетная", "Учётная запись").is_some());
     assert_eq!((week(12, 14), week(4, 27)), ("14–20 декабря".into(), "27 апреля – 3 мая".into()));
     assert_eq!(dates(Date::new(2026, 5, 3), Date::new(2026, 5, 3)), "3 мая");

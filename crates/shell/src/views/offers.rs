@@ -4,7 +4,7 @@ use crate::icons::{COVER, INSIDE};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
-use smooth_core::jumps::{day, Jump, Jumps};
+use smooth_core::offers::{day, Offer, Offers};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Cmd, Track};
 
@@ -28,7 +28,7 @@ pub enum Piece {
     Line,
 }
 
-fn known<'a>(st: &'a State, id: &str) -> Option<&'a Jumps> {
+fn known<'a>(st: &'a State, id: &str) -> Option<&'a Offers> {
     st.offers.get(id).filter(|j| st.cfg.bar.offers && !j.is_empty())
 }
 /// The music of a player that has no window at the moment.
@@ -55,12 +55,12 @@ fn total(st: &State, id: &str, v: &[Piece]) -> f32 {
     v.iter().map(|p| height(st, id, *p)).sum()
 }
 /// What can be silenced right now.
-fn switches(j: &Jumps) -> impl Iterator<Item = Piece> {
+fn switches(j: &Offers) -> impl Iterator<Item = Piece> {
     j.sound.iter().map(|_| Piece::Sound).chain(j.microphone.iter().map(|_| Piece::Microphone)).collect::<Vec<_>>().into_iter()
 }
 /// For a closed app, as much as there is room for.
 fn pieces(st: &State, id: &str, room: f32) -> Vec<Piece> {
-    let none = Jumps::default();
+    let none = Offers::default();
     let j = known(st, id).unwrap_or(&none);
     let mut groups: Vec<Vec<Piece>> = vec![];
     if track(st, id).is_some() {
@@ -122,7 +122,7 @@ pub fn draw_below(ui: &mut Ui, id: &str, v: &[Piece], mut a: Rect, columns: usiz
 
 fn piece(ui: &mut Ui, id: &str, p: Piece, r: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let none = Jumps::default();
+    let none = Offers::default();
     let j = known(st, id).unwrap_or(&none);
     match p {
         Piece::Title => ui.text(&st.app_name(id), rect(r.x + 8.0, r.y, r.w - 16.0, 26.0), 15.0, 600, c.text),
@@ -184,13 +184,13 @@ fn piece(ui: &mut Ui, id: &str, p: Piece, r: Rect) {
         Piece::Microphone => {
             let Some((exes, quiet)) = &j.microphone else { return };
             let (sign, label) = if *quiet { (g::MIC_OFF, tr("Turn the microphone on")) } else { (g::MIC, tr("Turn the microphone off")) };
-            let q = row(ui, r, label, "", Act::Hush(exes.clone(), !quiet));
+            let q = row(ui, r, label, "", Act::Deafen(exes.clone(), !quiet));
             ui.p.icon(sign, q, 16.0, if *quiet { c.warn } else { c.dim });
         }
         Piece::Recent(n) | Piece::Task(n) => {
             let recent = matches!(p, Piece::Recent(_));
             let Some(one) = if recent { &j.recent } else { &j.tasks }.get(n) else { return };
-            let q = row(ui, r, &one.title, "", Act::Jump(id.into(), one.clone()));
+            let q = row(ui, r, &one.title, "", Act::Offered(id.into(), one.clone()));
             if let Some(sign) = one.sign {
                 ui.p.icon(sign, q, 16.0, c.dim);
             } else if let Some(b) = st.icon(&picture_of(one)) {
@@ -204,7 +204,7 @@ fn piece(ui: &mut Ui, id: &str, p: Piece, r: Rect) {
     }
 }
 /// A picture of its own if the list names one; otherwise that of whatever it opens.
-fn picture_of(j: &Jump) -> String {
+fn picture_of(j: &Offer) -> String {
     match &j.icon {
         (f, _) if f.is_empty() => j.target.clone(),
         (f, n) => format!("{INSIDE}{n},{f}"),
@@ -228,13 +228,13 @@ fn row(ui: &mut Ui, r: Rect, name: &str, right: &str, act: Act) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use smooth_core::jumps::Game;
+    use smooth_core::offers::Game;
 
     fn example(games: usize, recent: usize, tasks: usize) -> State {
         let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        let j = Jump { title: "x".into(), target: r"C:\x".into(), ..Default::default() };
+        let j = Offer { title: "x".into(), target: r"C:\x".into(), ..Default::default() };
         let game = Game { cover: Some("x".into()), ..Default::default() };
-        st.offers.insert("a".into(), Jumps { games: vec![game; games], recent: vec![j.clone(); recent], tasks: vec![j; tasks], ..Default::default() });
+        st.offers.insert("a".into(), Offers { games: vec![game; games], recent: vec![j.clone(); recent], tasks: vec![j; tasks], ..Default::default() });
         st
     }
 
@@ -266,9 +266,21 @@ mod tests {
         assert_eq!(below(&st, "a", 1), [Recent(0), Recent(1), Task(0), Sound, Microphone]);
         let v = pieces(&st, "a", 900.0);
         assert_eq!(v[v.len() - 3..], [Line, Sound, Microphone]);
-        let only = Jumps { sound: Some(("x".into(), true)), ..Default::default() };
+        let only = Offers { sound: Some(("x".into(), true)), ..Default::default() };
         st.offers.insert("a".into(), only);
         assert!(any(&st, "a"));
+    }
+    #[test]
+    fn whoever_wants_no_previews_still_gets_what_the_program_offers() {
+        let mut st = example(0, 2, 2);
+        let ctx = Ctx { apps: 9, monitor: 0, w: 1600.0, h: 900.0 };
+        st.wins = vec![smooth_platform::wins::Win { hwnd: 1, title: "x".into(), aumid: String::new(), exe: r"C:\x.exe".into(), pid: 1, minimized: false, monitor: 0 }];
+        st.owner.insert(1, "a".into());
+        let height = |st: &State| crate::views::widgets::size(st, ctx, &What::Windows("a".into())).1;
+        let with = height(&st);
+        st.bare = true;
+        assert_eq!(height(&st), size(&st, "a", 900.0 - 90.0).1);
+        assert!(height(&st) != with);
     }
     #[test]
     fn says_nothing_when_told_not_to_or_when_there_is_nothing() {
@@ -295,6 +307,7 @@ mod tests {
             can_prev: false,
             can_seek: false,
             sources: 1,
+            source: Some(0),
         });
         assert!(any(&st, "Music") && !any(&st, "a"));
         st.cfg.home.media = false;

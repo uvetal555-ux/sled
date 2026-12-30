@@ -185,7 +185,7 @@ impl Lyrics {
     fn arrange(&self, motion: Option<Motion>) -> Result<()> {
         let v = &self.verse;
         for (i, s) in &self.strips {
-            let on = motion.and_then(|m| m.verse(i.saturating_sub(v.first)));
+            let on = motion.and_then(|m| m.verse_up(i.saturating_sub(v.first)));
             let time = motion.map_or(Duration::ZERO, |m| m.verse_in());
             glide(&s.layer.visual, 0.0, (v.sheet.place(*i, v.first).y * self.scale).round(), on)?;
             scale(&s.layer.visual, None, if v.on == Some(*i) { 1.0 } else { SMALL }, on, Duration::ZERO)?;

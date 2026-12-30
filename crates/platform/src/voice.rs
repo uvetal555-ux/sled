@@ -92,6 +92,15 @@ pub fn hush(exes: &[String], quiet: bool) -> bool {
     }
     done
 }
+/// Whatever we have turned off is for somebody else to turn on from now on.
+pub fn hand_over() -> Vec<String> {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let ids = noted();
+    if !ids.is_empty() {
+        write(&[]);
+    }
+    ids
+}
 /// Turn on whatever we have turned off. One that is unplugged stays noted for the next time.
 pub fn give_back() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());

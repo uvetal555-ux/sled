@@ -2,7 +2,7 @@
 //! or its source is listed here: a button that does nothing is worse than none.
 use crate::ui::g;
 use smooth_core::i18n::tr;
-use smooth_core::jumps::{prism, Jump, Jumps};
+use smooth_core::offers::{prism, Offer, Offers};
 use smooth_platform::apps::{behind, App};
 use smooth_platform::util::{file_stem, process_path, reg_text};
 use smooth_platform::wins::version;
@@ -14,15 +14,15 @@ const ENOUGH: usize = 2;
 /// Programs that show windows of other apps, and play their sound.
 const HOSTS: [&str; 6] = ["chrome", "msedge", "brave", "vivaldi", "opera", "browser"];
 
-fn does(sign: char, title: &str, target: &str, args: &str) -> Jump {
-    Jump { title: title.into(), target: target.into(), args: args.into(), sign: Some(sign), ..Default::default() }
+fn does(sign: char, title: &str, target: &str, args: &str) -> Offer {
+    Offer { title: title.into(), target: target.into(), args: args.into(), sign: Some(sign), ..Default::default() }
 }
 fn stem(exe: &str) -> String {
     file_stem(exe).to_lowercase()
 }
 
 /// Add what we know to what the app says itself.
-pub fn add(j: &mut Jumps, id: &str, app: &App) {
+pub fn add(j: &mut Offers, id: &str, app: &App) {
     if !j.games.is_empty() || j.tasks.len() >= ENOUGH {
         return;
     }
@@ -43,7 +43,7 @@ fn there(target: &str) -> bool {
     }
 }
 
-pub fn tasks(id: &str, app: &App) -> Vec<Jump> {
+pub fn tasks(id: &str, app: &App) -> Vec<Offer> {
     let exe = app.target.as_str();
     let web = id.contains("_crx_");
     match (id, stem(exe).as_str()) {
@@ -116,7 +116,7 @@ fn runs(exe: &str) -> bool {
 }
 
 /// The Minecraft instances of Prism Launcher that were played last.
-fn worlds(exe: &str) -> Vec<Jump> {
+fn worlds(exe: &str) -> Vec<Offer> {
     let Some(home) = std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("PrismLauncher")) else { return vec![] };
     let cfg = std::fs::read_to_string(home.join("prismlauncher.cfg")).unwrap_or_default();
     let dir = home.join(prism::value(&cfg, "InstanceDir").unwrap_or("instances"));
@@ -177,11 +177,11 @@ mod tests {
     }
     #[test]
     fn a_list_of_its_own_stays_as_it_is() {
-        let one = Jump { title: "x".into(), ..Default::default() };
-        let mut j = Jumps { tasks: vec![one.clone(); 2], ..Default::default() };
+        let one = Offer { title: "x".into(), ..Default::default() };
+        let mut j = Offers { tasks: vec![one.clone(); 2], ..Default::default() };
         add(&mut j, "Microsoft.Windows.Explorer", &App::default());
         assert_eq!(j.tasks.len(), 2);
-        let mut j = Jumps { tasks: vec![one.clone()], ..Default::default() };
+        let mut j = Offers { tasks: vec![one.clone()], ..Default::default() };
         add(&mut j, "Microsoft.Windows.Explorer", &App::default());
         assert_eq!((j.tasks.len(), j.tasks.last()), (6, Some(&one)));
     }
