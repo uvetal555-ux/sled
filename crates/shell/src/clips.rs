@@ -82,7 +82,7 @@ pub fn sweep(stash: &Stash) {
 
 impl App {
     /// Is this text to be on the list?
-    fn remembers(&self, t: &str) -> bool {
+    pub fn remembers(&self, t: &str) -> bool {
         let f = &self.st.cfg.feeds;
         f.clipboard && !(f.skip_secrets && looks_secret(t))
     }

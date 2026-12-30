@@ -15,7 +15,8 @@ use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::blink::{Blinks, REST};
 use smooth_core::color::Color;
 use smooth_core::config::{
-    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
+    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Several, Showing, Shows, StartButton, Symbol, TellOn, Theme,
+    Tile,
 };
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{comma, pair, tr};
@@ -1397,7 +1398,7 @@ impl App {
             if !self.retitled.contains(&h) {
                 self.retitled.push(h);
             }
-            self.after(Tick::Titles, 40);
+            self.after(Tick::Titles, 500);
             return;
         }
         if ACTIVATED.contains(&code) {
@@ -1411,10 +1412,8 @@ impl App {
                 }
             }
         }
-        // Some programs count in their title, many times a second. A window that is not known yet cannot wait: it may have
-        // had no title until now.
-        let only_words = code == REDRAW && self.st.owner.contains_key(&h);
-        self.after(Tick::Windows, if only_words { 500 } else { 40 });
+        // A window that is not known yet cannot wait: it may have had no title until now.
+        self.after(Tick::Windows, 40);
     }
     /// How long until the next look at something that does not say when it changes. While nobody can see the screen that
     /// is seldom, but not never.
@@ -2506,7 +2505,8 @@ impl App {
                 was.title = title;
                 return self.windows();
             }
-            self.dirty |= topic::TITLES;
+            // Windows that stand apart on the bar are called by their titles.
+            self.dirty |= if self.st.cfg.bar.several == Several::Apart { topic::TITLES | topic::APPS } else { topic::TITLES };
         }
         self.activated();
     }

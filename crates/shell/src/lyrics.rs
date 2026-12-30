@@ -155,7 +155,7 @@ impl App {
             Some(What::Player) => true,
             _ => false,
         };
-        let panel = card && (cfg.home.lyrics || cfg.pill.lyrics);
+        let panel = card && (cfg.home.lyrics || cfg.pill.lyrics && self.st.music().is_some());
         let pill = cfg.pill.lyrics && !self.run.hands_off && self.sees_music() && self.st.music().is_some_and(|t| t.playing);
         let Some(song) = self.st.track.as_ref().filter(|_| panel || pill).and_then(Song::of) else { return };
         let now = Instant::now();

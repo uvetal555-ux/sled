@@ -94,12 +94,11 @@ fn parts(st: &State, ctx: Ctx) -> Parts {
     }
     let weeks = weeks(st);
     if p.media && st.words.shown(st) {
-        // On a low screen the calendar makes room for them, unless somebody looks at a whole month.
-        let left = |calendar| room - Parts { calendar, list: p.list.map(|_| LIST), ..p }.height(st, weeks);
-        if left(p.calendar) >= WORDS.1 {
-            p.words = left(p.calendar).min(WORDS.0).floor();
-        } else if !st.month && left(false) >= WORDS.1 {
-            (p.words, p.calendar) = (left(false).min(WORDS.0).floor(), false);
+        // On a low screen the calendar makes room for them, unless somebody looks at a whole month, and then the list.
+        let left = |calendar, list| room - Parts { calendar, list: p.list.map(|_| list), ..p }.height(st, weeks);
+        let ways = [(p.calendar, LIST), (p.calendar && st.month, LIST), (p.calendar && st.month, SHORT)];
+        if let Some((words, calendar)) = ways.into_iter().map(|(c, l)| (left(c, l), c)).find(|w| w.0 >= WORDS.1) {
+            (p.words, p.calendar) = (words.min(WORDS.0).floor(), calendar);
         }
     }
     let more = ((room - p.height(st, weeks)) / EVENT).max(0.0) as usize;

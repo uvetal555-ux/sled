@@ -499,7 +499,7 @@ impl App {
                 // Automatic checks leave the user's clipboard alone.
                 let ok = self.run.hands_off || put.is_none_or(|p| p.write(self.link_host()));
                 let what = if matches!(kind, StashKind::Image(_)) { tr("The picture is copied, you can paste it") } else { tr("The text is copied, you can paste it") };
-                if self.st.cfg.feeds.clipboard {
+                if self.remembers(if let StashKind::Text(t) = &kind { t } else { "" }) {
                     self.keep_as(kind, picture);
                 } else if let StashKind::Image(p) = kind {
                     // It is on the clipboard by now, and nobody wants it kept.

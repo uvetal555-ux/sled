@@ -55,7 +55,7 @@ pub mod topic {
     pub const KEYBOARD: u32 = 1 << 28;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
-    /// Only the titles of windows, which the buttons on the bar do not show.
+    /// Only the titles of windows, which the buttons on the bar do not show unless every window has its own.
     pub const TITLES: u32 = 1 << 31;
     pub const ALL: u32 = u32::MAX;
 }

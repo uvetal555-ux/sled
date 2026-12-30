@@ -203,9 +203,9 @@ fn claude_account() -> String {
     let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).filter(|d| *d != usual);
     dir.map_or(String::new(), |d| smooth_core::usage::claude_account(&d.to_string_lossy()))
 }
-/// How the settings of Claude Code were before Smooth first changed them.
+/// How the settings of Claude Code were before we first changed them.
 fn before_us(settings: &Path) -> PathBuf {
-    settings.with_extension("json.before-smooth")
+    settings.with_extension("json.before-sled")
 }
 /// The status line the user had before, which keeps working.
 fn earlier_line() -> PathBuf {
@@ -231,9 +231,14 @@ fn write_settings(m: serde_json::Map<String, serde_json::Value>) -> Result<(), S
 fn line_of(m: &serde_json::Map<String, serde_json::Value>) -> Option<&str> {
     m.get("statusLine")?.get("command")?.as_str()
 }
-/// Connected, and to a copy of Smooth that is still there: whoever moves or deletes it can connect again.
+/// Smooth has the same flag, and its line is its own.
+fn ours(line: &str) -> bool {
+    let program = line.split(FLAG).next().unwrap_or_default().to_lowercase();
+    line.contains(FLAG) && (!program.contains("smooth") || program.contains("sled"))
+}
+/// Connected, and to a copy that is still there: whoever moves or deletes it can connect again.
 pub fn claude_ready() -> bool {
-    read_settings().is_ok_and(|m| line_of(&m).is_some_and(|l| l.contains(FLAG) && copy(l).is_none_or(|p| p.is_file())))
+    read_settings().is_ok_and(|m| line_of(&m).is_some_and(|l| ours(l) && copy(l).is_none_or(|p| p.is_file())))
 }
 /// Which copy of Smooth a status line runs. `None` if that is not plain to see: whoever has put a command of their own around it knows better.
 fn copy(line: &str) -> Option<&Path> {
@@ -249,7 +254,7 @@ pub fn claude_setup() -> Result<(), String> {
         return Err(tr("Claude Code was not found on this computer").into());
     }
     match line_of(&m) {
-        Some(c) if c.contains(FLAG) => {}
+        Some(c) if ours(c) => {}
         Some(c) => write_atomic(&earlier_line(), c.as_bytes()).map_err(|e| e.to_string())?,
         None => {
             let _ = std::fs::remove_file(earlier_line());
@@ -274,7 +279,7 @@ pub fn claude_undo() -> Result<(), String> {
         let _ = std::fs::remove_file(f);
     }
     let mut m = read_settings()?;
-    if !line_of(&m).is_some_and(|c| c.contains(FLAG)) {
+    if !line_of(&m).is_some_and(ours) {
         return Ok(());
     }
     match std::fs::read_to_string(earlier_line()) {
@@ -338,7 +343,7 @@ pub fn claude_line() {
 
 #[cfg(test)]
 mod tests {
-    use super::{copy, starts};
+    use super::{copy, ours, starts};
     use std::path::Path;
 
     #[test]
@@ -347,6 +352,15 @@ mod tests {
         assert!(starts(&format!("\"{here}\"")) && starts(&here) && starts(&format!("\"{here}\" --later")));
         for gone in [format!("\"{here}.gone.exe\""), String::new(), r#""C:\Nowhere\smooth.exe"#.into()] {
             assert!(!starts(&gone), "{gone}");
+        }
+    }
+    #[test]
+    fn the_status_line_of_smooth_is_left_to_it() {
+        for line in ["C:/Programs/Sled/sled.exe --claude-statusline", "C:/x/sled-smooth/target/sled.exe --claude-statusline", "~/renamed.exe --claude-statusline"] {
+            assert!(ours(line), "{line}");
+        }
+        for line in ["C:/Programs/Smooth/smooth.exe --claude-statusline", "bash -c 'C:/Apps/smooth.exe --claude-statusline | head -1'", "ccusage statusline"] {
+            assert!(!ours(line), "{line}");
         }
     }
     #[test]

@@ -32,7 +32,7 @@ fn open(b: Vec<u8>) -> Result<Vec<u8>> {
 }
 /// Kept, but not read again: from another computer, or damaged.
 fn aside(file: &Path) {
-    let _ = std::fs::rename(file, file.with_extension("bad"));
+    let _ = store::keep_bad(file, false);
 }
 
 /// Like `store::load_with`, for a list that may still lie in our old file. That goes only when the new one can be read.
@@ -149,6 +149,11 @@ mod tests {
         std::fs::write(sealed(&path), "not sealed by anybody").unwrap();
         assert_eq!(load::<List>(&path), List::new());
         assert!(!sealed(&path).exists() && d.join("phone.bad").exists());
+        // Pictures that are on no list are kept for a while after it was lost, not after it was written.
+        std::fs::write(sealed(&path), "damaged").unwrap();
+        std::fs::File::options().write(true).open(sealed(&path)).unwrap().set_modified(SystemTime::now() - Duration::from_secs(90 * 86400)).unwrap();
+        assert_eq!(load::<List>(&path), List::new());
+        assert!(written(&d.join("phone.bad")).unwrap().elapsed().is_ok_and(|t| t.as_secs() < 3600));
         std::fs::remove_dir_all(d).unwrap();
     }
 }

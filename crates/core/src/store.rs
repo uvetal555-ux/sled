@@ -56,7 +56,7 @@ fn read_with(path: &Path, open: Open) -> Option<String> {
 }
 
 /// Puts a file aside as `.bad`, with the time of now: it would keep its old one, and how long ago this happened matters.
-fn keep_bad(path: &Path, copy: bool) -> std::io::Result<()> {
+pub fn keep_bad(path: &Path, copy: bool) -> std::io::Result<()> {
     let bad = path.with_extension("bad");
     if copy {
         std::fs::copy(path, &bad)?;
