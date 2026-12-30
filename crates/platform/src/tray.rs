@@ -351,14 +351,16 @@ fn put_badge(all: &mut Badges, window: isize, image: Option<Pixels>) -> bool {
 
 /// Keep what a window says about its progress. Says whether anything changed that can be seen.
 fn put_progress(all: &mut HashMap<isize, Progress>, window: isize, m: u32, l: isize) -> bool {
-    let was = all.get(&window).copied();
+    let old = all.get(&window).copied();
+    // Without a number it begins anew.
+    let was = old.filter(|p| p.pace != Pace::Endless);
     let now = match (m, TBPFLAG(l as i32)) {
         // A number alone starts it, too.
-        (DONE, _) => Some(Progress { percent: (l.clamp(0, WHOLE) * 100 / WHOLE) as u8, pace: was.map(|p| p.pace).filter(|p| *p != Pace::Endless).unwrap_or(Pace::Going) }),
+        (DONE, _) => Some(Progress { percent: (l.clamp(0, WHOLE) * 100 / WHOLE) as u8, pace: was.map_or(Pace::Going, |p| p.pace) }),
         (_, TBPF_NORMAL) => Some(Progress { percent: was.map_or(0, |p| p.percent), pace: Pace::Going }),
         (_, TBPF_PAUSED) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Paused }),
         (_, TBPF_ERROR) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Failed }),
-        (_, TBPF_INDETERMINATE) => Some(Progress { percent: was.map_or(0, |p| p.percent), pace: Pace::Endless }),
+        (_, TBPF_INDETERMINATE) => Some(Progress { percent: 0, pace: Pace::Endless }),
         // Finished.
         _ => None,
     };
@@ -366,7 +368,7 @@ fn put_progress(all: &mut HashMap<isize, Progress>, window: isize, m: u32, l: is
         Some(p) => all.insert(window, p),
         None => all.remove(&window),
     };
-    was != now
+    old != now
 }
 
 struct Host {
@@ -1237,6 +1239,12 @@ mod tests {
         assert_eq!(go(PACE, TBPF_PAUSED.0 as isize), (true, Some((50, Pace::Paused))));
         assert_eq!(go(DONE, WHOLE * 9), (true, Some((100, Pace::Paused))));
         assert_eq!(go(PACE, 0), (true, None));
+        for (flag, pace) in [(TBPF_ERROR, Pace::Failed), (TBPF_PAUSED, Pace::Paused)] {
+            go(DONE, WHOLE / 2);
+            assert_eq!(go(PACE, TBPF_INDETERMINATE.0 as isize), (true, Some((0, Pace::Endless))));
+            assert_eq!(go(PACE, flag.0 as isize), (true, Some((100, pace))), "all of it, as there is no number");
+            go(PACE, 0);
+        }
     }
     #[test]
     fn rubbish_is_refused() {

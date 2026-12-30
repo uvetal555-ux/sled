@@ -84,7 +84,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 // The way to them without a mouse to hover with.
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
             }
-            if open && !game {
+            if (open || st.awaited.contains_key(id)) && !game {
                 v.push(i(if st.awaited.contains_key(id) { g::CHECK } else { g::BELL }, tr("Tell me when it is done"), Act::Await(id.clone())));
             }
             v.push(None);
