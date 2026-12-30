@@ -26,6 +26,9 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 /// about was removed from the settings. Each answer carries the number of its question.
 pub struct Turn(AtomicU64);
 impl Turn {
+    pub const fn new() -> Turn {
+        Turn(AtomicU64::new(0))
+    }
     /// Another question: answers to the ones before no longer count.
     pub fn next(&self) -> u64 {
         self.0.fetch_add(1, SeqCst) + 1
@@ -103,6 +106,8 @@ pub enum Msg {
     Recent(Vec<(String, String)>),
     /// What an app offers.
     Offers(String, smooth_core::offers::Offers),
+    /// See `errands.rs`.
+    Errand(crate::errands::Done),
     /// The microphone could not be turned off.
     Heard,
     /// The last files of the app whose menu was opened.

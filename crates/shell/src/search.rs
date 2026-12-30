@@ -174,7 +174,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }
-    let commands: [(&'static str, char, Act); 20] = [
+    let commands: [(&'static str, char, Act); 21] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -189,6 +189,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
         ("Your week", g::CLOCK, Act::Open(What::Week)),
         ("iPhone clipboard", g::COPY, Act::Open(What::Phone)),
+        ("What to play", g::GAMEPAD, Act::Open(What::Game)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
         ("Task Manager", g::SPEED, Act::Url(smooth_platform::util::system("taskmgr.exe"))),
         ("Run", g::WINDOW, Act::RunDialog),
@@ -197,7 +198,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Weather", g::SUN, Act::Open(What::Weather)),
     ];
     for (name, glyph, act) in commands {
-        if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate {
+        if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate || name == "What to play" && !st.apps.iter().any(|a| a.id.starts_with("steam:")) {
             continue;
         }
         // Nobody wants the computer to restart because of a slip in "reset".

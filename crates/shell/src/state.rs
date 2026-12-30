@@ -51,6 +51,10 @@ pub enum What {
     Week,
     /// One clipboard with an iPhone.
     Phone,
+    /// A game to play.
+    Game,
+    /// A copied text in one's own language.
+    Translation,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -385,6 +389,14 @@ pub enum Act {
     ScreenDay(i64),
     /// How many weeks from this one.
     Week(i64),
+    /// Tell when this app is done, or no longer.
+    Await(String),
+    /// To the window of an app, if it still has one.
+    Return(String),
+    /// Another one.
+    NextGame,
+    /// Send this text away to be translated.
+    Translate(String),
     RunDialog,
     /// As administrator?
     Terminal(bool),
@@ -498,6 +510,14 @@ pub enum To {
     File(String),
     Update,
     Week,
+    /// The window of an app that is done.
+    App(String),
+    /// What a copied price is in one's own money.
+    Price(String),
+    /// A copied address, on a map.
+    Place(String),
+    /// A copied text in another language.
+    Foreign(String),
     /// A timer that is over; whether it was one to focus.
     Timer(bool),
     /// Something in the calendar, with the address if it is a video call.
@@ -803,6 +823,10 @@ pub struct State {
     pub screen_day: i64,
     /// The week in the recap: 0 is this one, -1 the last one.
     pub week_at: i64,
+    /// The programs somebody waits for.
+    pub awaited: HashMap<String, crate::errands::Awaited>,
+    pub shelf: crate::errands::Shelf,
+    pub translation: Option<crate::errands::Translation>,
     /// The network whose password is asked for.
     pub wifi_ask: Option<String>,
     /// Whether that password can be read while it is typed.
@@ -1002,6 +1026,9 @@ impl State {
             reads: None,
             screen_day: 0,
             week_at: 0,
+            awaited: Default::default(),
+            shelf: Default::default(),
+            translation: None,
             wifi_ask: None,
             wifi_show: false,
             wifi_open: None,

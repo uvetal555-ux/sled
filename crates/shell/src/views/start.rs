@@ -154,6 +154,9 @@ pub fn draw(ui: &mut Ui) {
                 .map(|(gl, l, at)| (gl, l, Act::Url(at.into()))),
         );
     }
+    if st.apps.iter().any(|a| a.id.starts_with("steam:")) {
+        buttons.push((g::GAMEPAD, tr("What to play"), Act::Open(What::Game)));
+    }
     let me = foot.cut_left((foot.w - 40.0 * buttons.len() as f32).min(260.0));
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
     let name = Some(st.cfg.general.name.trim()).filter(|n| !n.is_empty()).unwrap_or(&st.user);

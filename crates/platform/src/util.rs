@@ -225,6 +225,11 @@ pub fn zero_digit(language: &str) -> Option<char> {
     region(LOCALE_SNATIVEDIGITS).chars().next().map(|c| if plain { '0' } else { c })
 }
 
+/// The code of the money there, such as `EUR`.
+pub fn currency() -> String {
+    region(LOCALE_SINTLSYMBOL)
+}
+
 /// The day a week begins with where the user is: 0 = Monday … 6 = Sunday.
 pub fn first_day() -> usize {
     region(LOCALE_IFIRSTDAYOFWEEK).parse().unwrap_or(0)

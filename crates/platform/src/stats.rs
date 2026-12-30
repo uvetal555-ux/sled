@@ -203,24 +203,32 @@ impl Sampler {
         let gpu = |all: &[Instance]| self.cards.program(&all.iter().map(|i| i.pid).collect::<Vec<_>>());
         smooth_core::stats::top(&samples, windows, n, by, gpu)
     }
-    /// All of them at once, also those that cannot be opened: a third of them on a normal computer.
     fn processes(&mut self) -> Vec<Entry> {
-        const PROCESSES: i32 = 5;
-        windows_core::link!("ntdll.dll" "system" fn NtQuerySystemInformation(what: i32, out: *mut u64, len: u32, needed: *mut u32) -> NTSTATUS);
-        for _ in 0..4 {
-            let (mut n, len) = (0, self.answer.len() * 8);
-            match unsafe { NtQuerySystemInformation(PROCESSES, self.answer.as_mut_ptr(), len as u32, &mut n) } {
-                STATUS_SUCCESS if n as usize <= len => {
-                    let b = unsafe { std::slice::from_raw_parts(self.answer.as_ptr() as *const u8, n as usize) };
-                    return entries(b, b.as_ptr() as usize);
-                }
-                // Some more may have started until the next try.
-                STATUS_INFO_LENGTH_MISMATCH => self.answer.resize(n as usize / 8 + 8192, 0),
-                _ => break,
-            }
-        }
-        vec![]
+        processes(&mut self.answer)
     }
+}
+/// What every process has done so far.
+pub fn work() -> Vec<smooth_core::effort::Process> {
+    let one = |e: Entry| smooth_core::effort::Process { pid: e.id.pid, started: e.id.started, parent: e.parent, name: e.name, worked: e.used as f64 / 1e7, moved: e.moved };
+    processes(&mut vec![]).into_iter().map(one).collect()
+}
+/// All of them at once, also those that cannot be opened: a third of them on a normal computer.
+fn processes(answer: &mut Vec<u64>) -> Vec<Entry> {
+    const PROCESSES: i32 = 5;
+    windows_core::link!("ntdll.dll" "system" fn NtQuerySystemInformation(what: i32, out: *mut u64, len: u32, needed: *mut u32) -> NTSTATUS);
+    for _ in 0..4 {
+        let (mut n, len) = (0, answer.len() * 8);
+        match unsafe { NtQuerySystemInformation(PROCESSES, answer.as_mut_ptr(), len as u32, &mut n) } {
+            STATUS_SUCCESS if n as usize <= len => {
+                let b = unsafe { std::slice::from_raw_parts(answer.as_ptr() as *const u8, n as usize) };
+                return entries(b, b.as_ptr() as usize);
+            }
+            // Some more may have started until the next try.
+            STATUS_INFO_LENGTH_MISMATCH => answer.resize(n as usize / 8 + 8192, 0),
+            _ => break,
+        }
+    }
+    vec![]
 }
 
 /// See [`smooth_core::stats::may_end`].

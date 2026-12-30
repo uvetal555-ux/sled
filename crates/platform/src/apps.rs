@@ -312,6 +312,32 @@ pub fn played(max: usize) -> Vec<Game> {
     }
     out
 }
+/// Every installed Steam game with what is known about it, except the one that runs now. When it was played and for how
+/// long is that of the account in use.
+pub fn library() -> Vec<smooth_core::library::Shelved> {
+    use smooth_core::feeds::vdf;
+    use smooth_core::library::{account, moment, played, Shelved};
+    const KEY: &str = r"Software\Valve\Steam";
+    let Some(root) = reg_text(HKEY_CURRENT_USER, KEY, "SteamPath").map(PathBuf::from) else { return vec![] };
+    let active = crate::util::reg_u32(HKEY_CURRENT_USER, &format!(r"{KEY}\ActiveProcess"), "ActiveUser").filter(|u| *u != 0);
+    let user = active.or_else(|| account(&crate::util::read(root.join("config/loginusers.vdf"))?));
+    let known = user.and_then(|u| crate::util::read(root.join(format!("userdata/{u}/config/localconfig.vdf")))).map(|t| played(&t)).unwrap_or_default();
+    let running = crate::util::reg_u32(HKEY_CURRENT_USER, KEY, "RunningAppID").map(|n| n.to_string());
+    let mut out: Vec<Shelved> = vec![];
+    for (t, _) in manifests() {
+        let one = |k| vdf(&t, k).first().map(|v| v.to_string());
+        let (Some(app), Some(name)) = (one("appid"), one("name")) else { continue };
+        let id = format!("{STEAM}{app}");
+        if HELPERS.contains(&app.as_str()) || name.starts_with("Steamworks") || running.as_ref() == Some(&app) || out.iter().any(|g| g.id == id) {
+            continue;
+        }
+        let (last, minutes) = known.get(&app).copied().unwrap_or_default();
+        // The other one is there even if somebody else has played it here.
+        let last = last.or_else(|| one("LastPlayed")?.parse().ok().and_then(moment)).map(crate::util::to_local);
+        out.push(Shelved { id, name, last, minutes, cover: cover(&app) });
+    }
+    out
+}
 /// The wide picture Steam shows a game with. Newer Steam keeps it one folder deeper.
 fn cover(app: &str) -> Option<String> {
     let dir = PathBuf::from(reg_text(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath")?).join("appcache/librarycache");

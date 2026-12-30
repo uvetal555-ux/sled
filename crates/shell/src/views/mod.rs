@@ -1,6 +1,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod game;
 pub mod home;
 pub mod marks;
 pub mod menu;
@@ -11,6 +12,7 @@ pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
+pub mod translation;
 pub mod update;
 pub mod week;
 pub mod welcome;
@@ -75,6 +77,8 @@ pub fn title(st: &State, w: &What) -> String {
         What::Update => tr("New version").into(),
         What::Week => tr("Your week").into(),
         What::Phone => tr("One clipboard with the iPhone").into(),
+        What::Game => tr("What to play").into(),
+        What::Translation => tr("Translation").into(),
         What::Quick(_) => tr("Quick settings").into(),
         What::Weather => tr("Weather").into(),
         What::Windows(id) => st.app_name(id),
@@ -124,7 +128,8 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Week => SCREEN | MEDIA | ICONS | VIEW,
-        What::Phone => VIEW,
+        What::Phone | What::Translation => VIEW,
+        What::Game => VIEW | ICONS,
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER | VIEW,
@@ -202,6 +207,8 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Week => ("week".into(), st.week_at.to_string()),
         What::Phone => (format!("phone{}", st.cfg.feeds.phone), String::new()),
+        What::Game => ("game".into(), st.shelf.game().map_or(String::new(), |g| g.id.clone())),
+        What::Translation => (format!("translation{:?}", st.translation.as_ref().map(|t| std::mem::discriminant(&t.to))), String::new()),
         What::Settings(_) if settings::finding(st) => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         What::Tip(_) => ("tip".into(), String::new()),
@@ -225,6 +232,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Update => update::size(st, sh, ctx),
         What::Week => week::size(st, ctx),
         What::Phone => phone::size(st, sh, ctx),
+        What::Game => game::size(st, ctx),
+        What::Translation => translation::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
@@ -273,6 +282,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Update => update::draw(ui),
         What::Week => week::draw(ui),
         What::Phone => phone::draw(ui),
+        What::Game => game::draw(ui),
+        What::Translation => translation::draw(ui),
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
@@ -303,6 +314,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
         What::Update => update::body(ui),
+        What::Translation => translation::body(ui),
         What::Menu(m) => menu::body(ui, m),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}

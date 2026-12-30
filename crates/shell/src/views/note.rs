@@ -24,6 +24,10 @@ pub fn whole(t: &Toast) -> (String, Act) {
         To::File(p) => Act::Url(p.clone()),
         To::Update => Act::Open(What::Update),
         To::Week => Act::Open(What::Week),
+        To::App(id) => Act::Return(id.clone()),
+        To::Price(p) => Act::Copy(p.trim_start_matches("≈ ").into()),
+        To::Place(url) => Act::Url(url.clone()),
+        To::Foreign(text) => Act::Translate(text.clone()),
     };
     (pair(t.note.whole_sender(), format!("{}. {}", t.note.title, t.note.body)), act)
 }
@@ -36,6 +40,9 @@ pub fn extra(sh: &Shared, t: &Toast) -> Option<(String, &'static str, Act, f32)>
     let (label, name, act) = match &t.to {
         To::Timer(_) => (format!("+5 {}", tr("min")), tr("Five more minutes"), Act::Snooze),
         To::Event(Some(link)) => (tr("Join").into(), tr("Join"), Act::Join(link.clone())),
+        To::Price(_) => (tr("Copy").into(), tr("Copy"), whole(t).1),
+        To::Place(_) => (tr("Map").into(), tr("Show on a map"), whole(t).1),
+        To::Foreign(_) => (tr("Translate").into(), tr("Translate"), whole(t).1),
         _ => return None,
     };
     let w = sh.measure(&label, 13.0, 600, None).0.ceil() + 24.0;

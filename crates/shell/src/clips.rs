@@ -88,6 +88,8 @@ impl App {
     }
     /// Something was copied somewhere.
     pub fn copied(&mut self, c: Copied) {
+        let text = if let StashKind::Text(t) = &c.kind { t.as_str() } else { "" };
+        self.grasped(text);
         // A code that was just offered is already there.
         if let (StashKind::Text(t), Some(code)) = (&c.kind, &self.st.code) {
             if *t == code.digits {

@@ -16,6 +16,7 @@ use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::layout::Seat;
+use smooth_core::library::Shelved;
 use smooth_core::offers::{Game, Offer, Offers};
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
@@ -356,6 +357,33 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.week_at = if name == "week" { -1 } else { 0 };
             What::Week
         }
+        "game" | "game-none" | "game-bare" => {
+            let one = |id: &str, name: &str, minutes, cover: Option<&str>| Shelved {
+                id: format!("steam://rungameid/{id}"),
+                name: name.into(),
+                last: Some(st.now - 125 * 86400),
+                minutes,
+                cover: cover.map(Into::into),
+            };
+            let art = (name == "game").then_some(r"C:\Windows\Web\Wallpaper\ThemeB\img25.jpg");
+            let games = if name == "game-none" { vec![] } else { vec![one("1", "Harbour at Night", 730, art), one("2", "The Long Way Home", 90, art)] };
+            st.shelf.games = Some(games);
+            st.shelf.turn(st.now, 0);
+            What::Game
+        }
+        "translation" | "translation-wait" | "translation-failed" | "translation-long" => {
+            use crate::errands::{Answer, Translation};
+            let said = "Встречу перенесли на пятницу, потому что клиент задерживается. Пришли, пожалуйста, черновик до четверга.";
+            let to = match name {
+                "translation-wait" => Answer::Waiting,
+                "translation-failed" => Answer::Failed,
+                "translation-long" => Answer::Here([said; 12].join(" ")),
+                _ => Answer::Here(said.into()),
+            };
+            let from = "The meeting was moved to Friday because the client is running late. Please send me the draft by Thursday.";
+            st.translation = Some(Translation { from: if name == "translation-long" { [from; 9].join(" ") } else { from.into() }, to });
+            What::Translation
+        }
         "phone" | "phone-off" | "phone-lost" => {
             st.cfg.feeds.phone = name != "phone-off";
             st.phone.address = (name == "phone").then(|| format!("http://192.168.1.20:45210/{}", "0123456789abcdef".repeat(2)));
@@ -597,6 +625,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         st.toast = Some(Toast { note, until: soon, to: To::Event(Some("https://meet.jit.si/a".into())) });
                     }
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
+                    "price" | "place" | "foreign" | "done" => {
+                        let address = "ул. Тверская, 12, Москва";
+                        let (title, body, to) = match mode {
+                            "price" => ("≈ 3 870 ₽", "$49", To::Price("≈ 3 870 ₽".into())),
+                            "place" => (tr("An address"), address, To::Place(String::new())),
+                            "foreign" => (tr("In another language"), "The meeting was moved to Friday because the client is late", To::Foreign(String::new())),
+                            _ => ("HandBrake", tr("Looks done: it has been quiet for a while"), To::App(String::new())),
+                        };
+                        let note = os::notify::Note { app: smooth_core::APP.into(), title: title.into(), body: body.into(), aumid: String::new(), face: None, source: None, ..st.notes[0].clone() };
+                        st.toast = Some(Toast { note, until: soon, to })
+                    }
                     "download" => {
                         let note = os::notify::Note { title: "win.ini".into(), body: format!("{} · 2.4 MB", tr("Downloaded")), aumid: String::new(), face: None, source: None, ..st.notes[0].clone() };
                         st.toast = Some(Toast { note, until: soon, to: To::File(r"C:\Windows\win.ini".into()) })

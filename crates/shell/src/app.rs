@@ -129,6 +129,8 @@ pub enum Tick {
     Agents,
     /// Has somebody else changed the settings file?
     Reread,
+    /// Look at the programs somebody waits for.
+    Awaited,
     /// Is there a new version?
     Update,
     /// What an update has left behind can go.
@@ -1185,6 +1187,7 @@ impl App {
             // Not while Explorer still has a screen to go.
             Tick::Rooms if !taskbar::calm(Duration::from_millis(100)) => self.after(Tick::Rooms, 100),
             Tick::Rooms => self.rooms.follow(),
+            Tick::Awaited => self.look_at_awaited(),
             Tick::Drives => self.look_for_drives(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -1253,7 +1256,8 @@ impl App {
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
                 crate::phone::copied();
-                if self.st.cfg.feeds.clipboard {
+                let f = &self.st.cfg.feeds;
+                if f.clipboard || f.prices || f.translate {
                     let _ = self.to.clips.send(());
                 }
             }
@@ -1774,6 +1778,7 @@ impl App {
                 };
             }
             Msg::Copied(c) => self.copied(c),
+            Msg::Errand(d) => self.errand(d),
             Msg::Phone(c) => self.called(c),
             Msg::Brought(all, text) => self.brought(all, text),
             Msg::Downloaded(d) => self.downloaded(d),
@@ -2911,6 +2916,7 @@ impl App {
                 }
             }
             What::Phone => self.where_to_call(),
+            What::Game => self.read_library(),
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Week => {
                 self.screen_time();
@@ -3545,7 +3551,7 @@ impl App {
         self.say_long(&title, when.trim_end(), To::Event(link));
     }
     /// Say something that somebody who has just left the desk should still find.
-    fn say_long(&mut self, title: &str, body: &str, to: To) {
+    pub fn say_long(&mut self, title: &str, body: &str, to: To) {
         self.say(title, body);
         if let Some(t) = &mut self.st.toast {
             (t.to, t.until) = (to, t.until.max(Instant::now() + Duration::from_secs(20)));

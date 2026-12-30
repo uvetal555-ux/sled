@@ -678,6 +678,13 @@ impl App {
                 self.st.week_at = at.clamp(-8, 0);
                 self.dirty |= topic::VIEW;
             }
+            Act::Await(id) => {
+                self.close(true);
+                self.await_app(id);
+            }
+            Act::Return(id) => self.back_to(&id),
+            Act::NextGame => self.next_game(),
+            Act::Translate(t) => self.translate(t, at.monitor),
             Act::RunDialog => self.run_dialog(),
             Act::Terminal(admin) => {
                 self.expect();
@@ -940,7 +947,7 @@ impl App {
             self.close(true);
         }
     }
-    fn dismiss(&mut self, id: u32) {
+    pub fn dismiss(&mut self, id: u32) {
         // Windows may have filed the message of a tray icon under a number of its own.
         let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
         if let Some(filed) = shown.and_then(|c| self.st.notes.iter().find(|n| self.st.same_message(c, n))).map(|n| n.id) {

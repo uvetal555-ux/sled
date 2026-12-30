@@ -229,6 +229,8 @@ else talks to the network only once you switch it on:
 | Weather, and the air if you ask for it | what you type to find your town, then its coordinates (or those of where you are, to about a kilometre, if you choose that), to [Open-Meteo](https://open-meteo.com) |
 | Lyrics | the title, artist and length of the playing song, while the home panel is open or the pill shows them, to [LRCLIB](https://lrclib.net) |
 | iPhone clipboard | what you copy, to whoever in your own network has the secret address, not encrypted on the way |
+| Copied prices and addresses | nothing you copy: the exchange rates come from [ExchangeRate-API](https://www.exchangerate-api.com) at most once a day; an address goes to the map only when you open it |
+| Translating what you copy | the copied text, only once you click “Translate”, to [MyMemory](https://mymemory.translated.net) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |

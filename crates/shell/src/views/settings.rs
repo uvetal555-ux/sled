@@ -487,7 +487,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
-        Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
+        Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember", "feeds.prices", "feeds.money", "feeds.translate"],
         Page::About => &["general.updates"],
     }
 }
@@ -1373,6 +1373,25 @@ fn privacy(l: &mut List) {
     l.section(tr("What goes online"));
     l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
     l.note(tr("Lyrics come from lrclib.net, unless you switch them off. It is told the title, the artist and the length of a song whose words are on the screen."));
+    l.toggle(
+        tr("Prices and addresses I copy"),
+        tr("In your own money, and on a map. What you copy stays here until you open the map; only the rates are fetched, once a day at most, from exchangerate-api.com"),
+        cfg.feeds.prices,
+        |c| c.feeds.prices ^= true,
+    );
+    if cfg.feeds.prices {
+        let region = smooth_platform::util::currency();
+        let mut codes = vec!["", "USD", "EUR", "RUB"];
+        codes.retain(|c| *c != region);
+        let one = |code: &'static str| -> Pick { (if code.is_empty() { &region } else { code }, cfg.feeds.money == code, Rc::new(move |c: &mut Config| c.feeds.money = code.into())) };
+        l.pick(tr("Your money"), "", &codes.into_iter().map(one).collect::<Vec<_>>());
+    }
+    l.toggle(
+        tr("Offer to translate what I copy"),
+        tr("Text in another alphabet. It goes to mymemory.translated.net, but only once you click “Translate”; keys and tokens never do"),
+        cfg.feeds.translate,
+        |c| c.feeds.translate ^= true,
+    );
     l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
     l.button(tr("Settings in a file"), tr("For another PC or to be safe. The addresses of your calendars are in it too"), tr("Save…"), Act::KeepSettings);
     l.button(tr("Settings from a file"), tr("Takes the place of what is set now"), tr("Load…"), Act::LoadSettings);

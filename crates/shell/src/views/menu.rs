@@ -84,6 +84,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 // The way to them without a mouse to hover with.
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
             }
+            if open && !game {
+                v.push(i(if st.awaited.contains_key(id) { g::CHECK } else { g::BELL }, tr("Tell me when it is done"), Act::Await(id.clone())));
+            }
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())));

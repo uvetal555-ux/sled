@@ -21,12 +21,18 @@ fn our_texts_in_every_language() {
     assert_eq!((hours(130_320), hours(5400)), ("36ч 12м".into(), "1ч 30м".into()));
     assert_eq!([ago(1), ago(3), ago(20), ago(400)], ["Вчера", "Понедельник", "24 апреля", "Апрель 2025"]);
 
+    let played = |days: i64, minutes| smooth_core::library::story(&smooth_core::library::Shelved { last: Some(2_000_000_000 - days * 86400), minutes, ..Default::default() }, 2_000_000_000);
+    assert_eq!((played(125, 730), played(40, 0), played(800, 20)), ("Не запускалась 4 месяца · наиграно 12ч".into(), "Не запускалась 40 дней".into(), "Не запускалась 2 года · наиграно 20м".into()));
+
     set_language("pl");
     assert_eq!((week(12, 14), week(4, 27)), ("14–20 grudnia".into(), "27 kwietnia – 3 maja".into()));
     assert_eq!([1, 2, 5].map(plays), ["1 raz", "2 razy", "5 razy"]);
 
     set_language("en");
     assert_eq!((tr("Your week"), tr("Update Smooth")), ("Your week", "Update Sled"));
+    assert_eq!((played(125, 730), played(900, 20)), ("Not opened for 4 months · 12h played".into(), "Not opened for 2 years · 20m played".into()));
+    let never = smooth_core::library::Shelved::default();
+    assert_eq!((smooth_core::library::story(&never, 2_000_000_000), played(0, 0)), ("Never opened yet".into(), "Played today".into()));
     assert_eq!((week(12, 14), week(4, 27)), ("December 14–20".into(), "April 27 – May 3".into()));
     assert_eq!([1, 2].map(plays), ["1 play", "2 plays"]);
     assert_eq!((hours(130_320), hours(90)), ("36h 12m".into(), "2m".into()));

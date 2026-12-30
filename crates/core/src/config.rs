@@ -1058,6 +1058,12 @@ pub struct Feeds {
     pub forget_days: u32,
     /// How many texts and files are remembered; pictures are fewer, see `Stash::pictures`.
     pub remember: usize,
+    /// Offer a copied price in one's own money and a copied address on a map.
+    pub prices: bool,
+    /// The code of that money; empty for that of the region of Windows.
+    pub money: String,
+    /// Offer to translate a copied text.
+    pub translate: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1318,7 +1324,18 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true, phone: false, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
+        Self {
+            github: String::new(),
+            calendars: vec![],
+            clipboard: true,
+            phone: false,
+            skip_secrets: true,
+            forget_days: 0,
+            remember: Stash::OTHERS,
+            prices: false,
+            money: String::new(),
+            translate: false,
+        }
     }
 }
 
