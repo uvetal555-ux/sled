@@ -259,7 +259,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<Option<stats::Ask>>,
-    pub clips: Sender<()>,
+    pub clips: Sender<bool>,
     pub loader: Loader,
 }
 impl Services {
@@ -1258,7 +1258,7 @@ impl App {
                 crate::phone::copied();
                 let f = &self.st.cfg.feeds;
                 if f.clipboard || f.prices || f.translate {
-                    let _ = self.to.clips.send(());
+                    let _ = self.to.clips.send(f.clipboard);
                 }
             }
             Ev::Settings(what) => {

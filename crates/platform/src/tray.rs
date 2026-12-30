@@ -96,6 +96,8 @@ pub enum Pace {
     Going,
     Paused,
     Failed,
+    /// At work without knowing for how long. The bar does not show that.
+    Endless,
 }
 
 /// One request to add, change or remove an icon, as it travels between processes.
@@ -352,11 +354,12 @@ fn put_progress(all: &mut HashMap<isize, Progress>, window: isize, m: u32, l: is
     let was = all.get(&window).copied();
     let now = match (m, TBPFLAG(l as i32)) {
         // A number alone starts it, too.
-        (DONE, _) => Some(Progress { percent: (l.clamp(0, WHOLE) * 100 / WHOLE) as u8, pace: was.map_or(Pace::Going, |p| p.pace) }),
+        (DONE, _) => Some(Progress { percent: (l.clamp(0, WHOLE) * 100 / WHOLE) as u8, pace: was.map(|p| p.pace).filter(|p| *p != Pace::Endless).unwrap_or(Pace::Going) }),
         (_, TBPF_NORMAL) => Some(Progress { percent: was.map_or(0, |p| p.percent), pace: Pace::Going }),
         (_, TBPF_PAUSED) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Paused }),
         (_, TBPF_ERROR) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Failed }),
-        // Finished, or at work without knowing for how long.
+        (_, TBPF_INDETERMINATE) => Some(Progress { percent: was.map_or(0, |p| p.percent), pace: Pace::Endless }),
+        // Finished.
         _ => None,
     };
     match now {
@@ -1228,7 +1231,7 @@ mod tests {
     fn progress_grows_pauses_and_ends() {
         let mut all = HashMap::new();
         let mut go = |m, l| (put_progress(&mut all, 7, m, l), all.get(&7).map(|p| (p.percent, p.pace)));
-        assert_eq!(go(PACE, TBPF_INDETERMINATE.0 as isize), (false, None), "no number to show");
+        assert_eq!(go(PACE, TBPF_INDETERMINATE.0 as isize), (true, Some((0, Pace::Endless))));
         assert_eq!(go(DONE, WHOLE / 2), (true, Some((50, Pace::Going))));
         assert_eq!(go(DONE, WHOLE / 2 + 1), (false, Some((50, Pace::Going))), "less than one per cent more");
         assert_eq!(go(PACE, TBPF_PAUSED.0 as isize), (true, Some((50, Pace::Paused))));

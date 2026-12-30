@@ -1086,7 +1086,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
                 // beneath the ones before.
                 let col = match p.pace {
-                    Pace::Going => c.accent,
+                    Pace::Going | Pace::Endless => c.accent,
                     Pace::Paused => c.warn,
                     Pace::Failed => c.bad,
                 };

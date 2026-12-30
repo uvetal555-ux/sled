@@ -27,7 +27,8 @@ pub fn whole(t: &Toast) -> (String, Act) {
         To::App(id) => Act::Return(id.clone()),
         To::Price(p) => Act::Copy(p.trim_start_matches("≈ ").into()),
         To::Place(url) => Act::Url(url.clone()),
-        To::Foreign(text) => Act::Translate(text.clone()),
+        // Only the button with that word on it sends anything away.
+        To::Foreign(_) => Act::NoteDismiss(t.note.id),
     };
     (pair(t.note.whole_sender(), format!("{}. {}", t.note.title, t.note.body)), act)
 }
@@ -42,7 +43,7 @@ pub fn extra(sh: &Shared, t: &Toast) -> Option<(String, &'static str, Act, f32)>
         To::Event(Some(link)) => (tr("Join").into(), tr("Join"), Act::Join(link.clone())),
         To::Price(_) => (tr("Copy").into(), tr("Copy"), whole(t).1),
         To::Place(_) => (tr("Map").into(), tr("Show on a map"), whole(t).1),
-        To::Foreign(_) => (tr("Translate").into(), tr("Translate"), whole(t).1),
+        To::Foreign(text) => (tr("Translate").into(), tr("Translate"), Act::Translate(text.clone())),
         _ => return None,
     };
     let w = sh.measure(&label, 13.0, 600, None).0.ceil() + 24.0;

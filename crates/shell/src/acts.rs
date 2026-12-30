@@ -60,6 +60,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::EndProgram(_)
             | Act::Set(_)
             | Act::Hush(..)
+            | Act::Await(_)
             | Act::Only(_)
             | Act::RestartExplorer
             | Act::Keyboard(_)
@@ -678,10 +679,7 @@ impl App {
                 self.st.week_at = at.clamp(-8, 0);
                 self.dirty |= topic::VIEW;
             }
-            Act::Await(id) => {
-                self.close(true);
-                self.await_app(id);
-            }
+            Act::Await(id) => self.await_app(id),
             Act::Return(id) => self.back_to(&id),
             Act::NextGame => self.next_game(),
             Act::Translate(t) => self.translate(t, at.monitor),

@@ -9,9 +9,10 @@ use smooth_core::grasp::{self, grasp, Grasp, Rates};
 use smooth_core::i18n::{language_code, tr};
 use smooth_core::library::{pick, story, Shelved};
 use smooth_core::store;
-use smooth_platform::tray::{window_pid, Pace};
+use smooth_platform::tray::Pace;
 use smooth_platform::{self as os, util};
 use std::collections::HashSet;
+use std::sync::Mutex;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// How often the programs somebody waits for are looked at.
@@ -117,6 +118,7 @@ impl App {
     }
     /// Nothing runs for this unless somebody waits.
     pub fn look_at_awaited(&mut self) {
+        self.tell_over();
         if !self.st.awaited.is_empty() {
             let link = self.link.clone();
             util::thread("work", move || link.send(Msg::Errand(Done::Work(os::stats::work()))));
@@ -126,21 +128,32 @@ impl App {
         let mut over = vec![];
         for id in self.st.awaited.keys().cloned().collect::<Vec<_>>() {
             let windows = self.windows_behind(&id);
-            let roots: HashSet<u32> = windows.iter().map(|w| window_pid(*w)).filter(|p| *p != 0).collect();
+            // The frame around a store app belongs to somebody else, and its own process is not known while it is out of sight.
+            let roots: HashSet<u32> = self.st.wins.iter().filter(|w| windows.contains(&w.hwnd) && w.pid != 0).map(|w| w.pid).collect();
             let bar = bar(windows.iter().filter_map(|w| self.st.progress.get(w)).map(|p| (p.percent, p.pace)));
             let Some(a) = self.st.awaited.get_mut(&id) else { continue };
             let secs = a.looked.elapsed().as_secs_f64();
             a.looked = Instant::now();
             // Without a list there is nothing to be said about anybody.
-            if !all.is_empty() {
+            if !all.is_empty() && (a.wait.knows() || !roots.is_empty() || windows.is_empty()) {
                 over.extend(a.wait.step(all, &roots, bar, secs).map(|end| (id, end)));
             }
         }
         for (id, end) in over {
             self.st.awaited.remove(&id);
+            self.st.over.push((id, end));
+        }
+        self.tell_over();
+    }
+    /// Say which one is done: one after the other, and not to somebody whose only screen a game covers.
+    fn tell_over(&mut self) {
+        let hidden = self.game && self.screens.len() < 2;
+        let busy = self.st.toast.as_ref().is_some_and(|t| matches!(t.to, To::App(_)));
+        if !hidden && !busy && !self.st.over.is_empty() {
+            let (id, end) = self.st.over.remove(0);
             self.is_done(id, end);
         }
-        if !self.st.awaited.is_empty() {
+        if !self.st.awaited.is_empty() || !self.st.over.is_empty() {
             self.later(Tick::Awaited, LOOK);
         }
     }
@@ -169,6 +182,8 @@ impl App {
     // What to play.
 
     pub fn read_library(&mut self) {
+        // The one from last time would only be in the way of the next.
+        (self.st.shelf.games, self.st.shelf.at) = (None, None);
         let (link, turn) = (self.link.clone(), LIBRARY.next());
         util::thread("library", move || link.send(Msg::Errand(Done::Library(turn, os::apps::library()))));
     }
@@ -244,10 +259,12 @@ fn bar(all: impl Iterator<Item = (u8, Pace)>) -> Option<Bar> {
         Pace::Failed => Bar::Failed,
         Pace::Paused => Bar::Paused,
         Pace::Going => Bar::Going(percent),
+        Pace::Endless => Bar::Endless,
     })
     // As long as one still goes on, nothing is over.
     .min_by_key(|b| match b {
         Bar::Going(p) if *p < 100 => *p,
+        Bar::Endless => 100,
         Bar::Paused => 101,
         Bar::Failed => 102,
         Bar::Going(_) => 103,
@@ -256,16 +273,21 @@ fn bar(all: impl Iterator<Item = (u8, Pace)>) -> Option<Bar> {
 
 /// The rates of today, asked for at most once a day, or older ones without a network.
 fn rates() -> Option<Rates> {
+    // Whoever comes while somebody asks waits for the same answer.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let kept = file("rates.json");
     let old: Rates = if kept.exists() { store::load(&kept) } else { Rates::default() };
     let now = util::now();
     if old.fresh(now) {
-        return Some(old);
+        return Some(old).filter(|r| r.usable(now));
     }
     if let Some(new) = os::web::get(grasp::RATES).ok().and_then(|t| Rates::read(&t, now)) {
         let _ = store::save(&kept, &new);
         return Some(new);
     }
+    let old = Rates { failed: now, ..old };
+    let _ = store::save(&kept, &old);
     Some(old).filter(|r| r.usable(now))
 }
 

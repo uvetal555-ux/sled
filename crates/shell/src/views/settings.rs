@@ -1375,7 +1375,7 @@ fn privacy(l: &mut List) {
     l.note(tr("Lyrics come from lrclib.net, unless you switch them off. It is told the title, the artist and the length of a song whose words are on the screen."));
     l.toggle(
         tr("Prices and addresses I copy"),
-        tr("In your own money, and on a map. What you copy stays here until you open the map; only the rates are fetched, once a day at most, from exchangerate-api.com"),
+        tr("In your own money, and on a map. What you copy stays here until you open the map (Yandex or Google); only the rates are fetched, once a day, from exchangerate-api.com"),
         cfg.feeds.prices,
         |c| c.feeds.prices ^= true,
     );
@@ -1388,7 +1388,7 @@ fn privacy(l: &mut List) {
     }
     l.toggle(
         tr("Offer to translate what I copy"),
-        tr("Text in another alphabet. It goes to mymemory.translated.net, but only once you click “Translate”; keys and tokens never do"),
+        tr("Text in another alphabet. It goes to mymemory.translated.net, but only once you click “Translate”. What looks like a key or a password is left out"),
         cfg.feeds.translate,
         |c| c.feeds.translate ^= true,
     );

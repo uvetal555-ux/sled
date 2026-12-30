@@ -825,6 +825,8 @@ pub struct State {
     pub week_at: i64,
     /// The programs somebody waits for.
     pub awaited: HashMap<String, crate::errands::Awaited>,
+    /// Those that are done, which nobody has been told about yet.
+    pub over: Vec<(String, smooth_core::effort::End)>,
     pub shelf: crate::errands::Shelf,
     pub translation: Option<crate::errands::Translation>,
     /// The network whose password is asked for.
@@ -1027,6 +1029,7 @@ impl State {
             screen_day: 0,
             week_at: 0,
             awaited: Default::default(),
+            over: vec![],
             shelf: Default::default(),
             translation: None,
             wifi_ask: None,
@@ -1517,7 +1520,7 @@ impl State {
     }
     /// How far an app is with something; of several windows the one that will take longest.
     pub fn progress(&self, t: &Task) -> Option<os::tray::Progress> {
-        t.windows.iter().filter_map(|w| self.progress.get(w)).filter(|_| self.cfg.bar.badges).min_by_key(|p| p.percent).copied()
+        t.windows.iter().filter_map(|w| self.progress.get(w)).filter(|p| self.cfg.bar.badges && p.pace != os::tray::Pace::Endless).min_by_key(|p| p.percent).copied()
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {

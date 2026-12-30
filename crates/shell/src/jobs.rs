@@ -210,17 +210,19 @@ pub struct Copied {
 }
 
 /// Reads what was copied, when told that something was. Programs may take their time to hand it over,
-/// and a big picture takes a while to save.
-pub fn clips(link: &Link) -> Sender<()> {
-    let (tx, rx) = channel::<()>();
+/// and a big picture takes a while to save. It is told whether anything is kept; if not, pictures are none of its business.
+pub fn clips(link: &Link) -> Sender<bool> {
+    let (tx, rx) = channel::<bool>();
     let link = link.clone();
     thread("clipboard", move || {
         let (reader, mut sequence) = (os::clipboard::reader(), 0);
-        while rx.recv().is_ok() {
+        while let Ok(mut keeps) = rx.recv() {
             // Some programs clear it first and open it again to fill it, and would find us in the way.
             std::thread::sleep(Duration::from_millis(20));
             // Of several in a row only the last is still there.
-            while rx.try_recv().is_ok() {}
+            while let Ok(k) = rx.try_recv() {
+                keeps = k;
+            }
             // What we copied ourselves is already where it belongs.
             if os::clipboard::owner() == link.host {
                 continue;
@@ -232,6 +234,7 @@ pub fn clips(link: &Link) -> Sender<()> {
             let c = os::clipboard::read_changed(reader, &mut sequence).and_then(|c| match c {
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
+                os::clipboard::Clip::Image(_) | os::clipboard::Clip::Png(_) if !keeps => None,
                 os::clipboard::Clip::Image(p) => keep_picture(&p, None, shot()),
                 os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), shot()),
             });

@@ -20,6 +20,8 @@ pub struct Process {
 pub enum Bar {
     /// Per cent.
     Going(u8),
+    /// At work, but it does not say how far.
+    Endless,
     Paused,
     Failed,
 }
@@ -65,6 +67,10 @@ pub struct Wait {
     bar: Option<(u8, f64)>,
 }
 impl Wait {
+    /// Whether it knows any process to look at.
+    pub fn knows(&self) -> bool {
+        self.begun
+    }
     /// `roots`: the processes its windows belong to. `secs`: since the last time.
     pub fn step(&mut self, all: &[Process], roots: &HashSet<u32>, bar: Option<Bar>, secs: f64) -> Option<End> {
         self.grow(all, roots);
@@ -83,10 +89,18 @@ impl Wait {
         let first = !std::mem::replace(&mut self.begun, true);
         match bar {
             Some(Bar::Failed) => return Some(End::Failed),
-            // Some leave it at the end when they are done.
-            Some(Bar::Going(100..)) => self.bar = Some((100, self.bar.map_or(0.0, |b| b.1))),
+            // Some leave it at the end when they are done, and others while they still write everything down.
+            Some(Bar::Going(100..)) => {
+                let still = !first && secs > 0.0 && (cores / secs >= CORES || bytes / secs >= BYTES);
+                self.bar = Some((100, if still { 0.0 } else { self.bar.map_or(0.0, |b| b.1) }));
+            }
             Some(b) => {
-                let far = if let Bar::Going(p) = b { p } else { self.bar.map_or(0, |b| b.0) };
+                let far = match b {
+                    Bar::Going(p) => p,
+                    // It ends without a number, too.
+                    Bar::Endless => 100,
+                    _ => self.bar.map_or(0, |b| b.0),
+                };
                 self.bar = Some((far, 0.0));
                 // Whoever says how far it is has begun.
                 (self.busy, self.quiet) = (self.busy.max(ENOUGH), 0.0);
@@ -253,6 +267,10 @@ mod tests {
         let mut b = Bench::new(vec![process(5, 1, "a.exe")]);
         assert_eq!(b.run(0.0, Some(Bar::Going(100))), None);
         assert_eq!(b.run(0.0, Some(Bar::Going(100))), Some(End::Done), "it stays full");
+        let mut b = Bench::new(vec![process(5, 1, "a.exe")]);
+        (0..20).for_each(|_| assert_eq!(b.run(2.0, Some(Bar::Going(100))), None, "still writing"));
+        (0..20).for_each(|_| assert_eq!(b.run(0.0, Some(Bar::Endless)), None));
+        assert_eq!((b.run(0.0, None), b.run(0.0, None)), (None, Some(End::Done)));
     }
     #[test]
     fn a_nap_of_the_computer_changes_nothing() {
