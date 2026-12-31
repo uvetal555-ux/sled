@@ -130,6 +130,83 @@ pub fn load(path: &str, max: u32) -> Result<Pixels> {
         copy_out(&f, &fr.cast()?, max)
     }
 }
+/// All pictures of a file with the milliseconds each stays, which only GIF tells; of any other kind there is one. `thin` says which
+/// of them to keep and for how long, `stays` how long a time is meant to be.
+pub fn frames(path: &std::path::Path, max: u32, thin: fn(&[u32]) -> Vec<(usize, u32)>, stays: fn(u32) -> u32) -> Result<Vec<(Pixels, u32)>> {
+    unsafe {
+        let f = wic()?;
+        // Out of memory, so that nobody has to wait who wants to change the file.
+        let bytes = std::fs::read(path)?;
+        let s = f.CreateStream()?;
+        s.InitializeFromMemory(&bytes)?;
+        let d = f.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
+        // No animation for a few pixels of the screen has more than that.
+        let n = d.GetFrameCount()?.min(600);
+        if d.GetContainerFormat()? != GUID_ContainerFormatGif || n < 2 {
+            return Ok(vec![(copy_out(&f, &d.GetFrame(0)?.cast()?, max)?, 0)]);
+        }
+        let number = |m: &IWICMetadataQueryReader, name: PCWSTR| {
+            let mut v = PROPVARIANT::default();
+            m.GetMetadataByName(name, &mut v).ok().and_then(|_| u32::try_from(&v).ok()).unwrap_or(0)
+        };
+        let whole = d.GetMetadataQueryReader()?;
+        let (w, h) = (number(&whole, w!("/logscrdesc/Width")), number(&whole, w!("/logscrdesc/Height")));
+        let large = |w: u32, h: u32| w as u64 * h as u64 > 4 << 20;
+        if w == 0 || h == 0 || large(w, h) {
+            return Err(E_FAIL.into());
+        }
+        let mut times = vec![];
+        for i in 0..n {
+            times.push(stays(number(&d.GetFrame(i)?.GetMetadataQueryReader()?, w!("/grctlext/Delay")) * 10));
+        }
+        let keep = thin(&times);
+        // Each picture is only what changes on the one before.
+        let (mut canvas, mut out) = (room(w, h)?, vec![]);
+        for i in 0..n {
+            let fr = d.GetFrame(i)?;
+            let (mut fw, mut fh) = (0, 0);
+            fr.GetSize(&mut fw, &mut fh)?;
+            if large(fw, fh) {
+                return Err(E_FAIL.into());
+            }
+            let m = fr.GetMetadataQueryReader()?;
+            let (x, y) = (number(&m, w!("/imgdesc/Left")), number(&m, w!("/imgdesc/Top")));
+            // 2: its place is empty afterwards, 3: it is as it was before.
+            let leaves = number(&m, w!("/grctlext/Disposal"));
+            let part = copy_out(&f, &fr.cast()?, 0)?;
+            let before = (leaves == 3).then(|| canvas.clone());
+            let mut each = |put: &mut dyn FnMut(&mut [u8; 4], &[u8; 4])| {
+                for (row, line) in part.bgra.as_chunks::<4>().0.chunks(part.w as usize).enumerate().take(h.saturating_sub(y) as usize) {
+                    let at = (y as usize + row) * w as usize;
+                    let cells = &mut canvas.as_chunks_mut::<4>().0[at..at + w as usize];
+                    cells.iter_mut().skip(x as usize).zip(line).for_each(|(c, p)| put(c, p));
+                }
+            };
+            each(&mut |c, p| {
+                if p[3] != 0 {
+                    *c = *p;
+                }
+            });
+            if let Some((_, time)) = keep.iter().find(|k| k.0 == i as usize) {
+                let bmp = f.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppPBGRA, w * 4, &canvas)?;
+                out.push((copy_out(&f, &bmp.cast()?, max)?, *time));
+            }
+            match before {
+                Some(b) => canvas = b,
+                None if leaves == 2 => {
+                    let mut clear = |put: &mut dyn FnMut(&mut [u8; 4])| {
+                        for row in canvas.as_chunks_mut::<4>().0.chunks_mut(w as usize).skip(y as usize).take(part.h as usize) {
+                            row.iter_mut().skip(x as usize).take(part.w as usize).for_each(&mut *put);
+                        }
+                    };
+                    clear(&mut |c| *c = [0; 4]);
+                }
+                None => {}
+            }
+        }
+        Ok(out)
+    }
+}
 pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
     unsafe {
         let f = wic()?;
@@ -455,5 +532,30 @@ mod tests {
         p.blur(6);
         assert!(p.bgra.iter().all(|v| *v == 100));
         assert_eq!(p.shrink(4, 4).bgra, vec![100; 64]);
+    }
+    /// Four pictures of 4x4: all red; a green part with a hole that goes again; a blue corner that leaves nothing behind; a green dot.
+    const GIF: &[u8] = b"\x47\x49\x46\x38\x39\x61\x04\x00\x04\x00\x91\x00\x00\x00\x00\x00\xff\x00\x00\x00\xff\x00\x00\x00\xff\x21\xf9\x04\x05\x05\x00\x00\
+        \x00\x2c\x00\x00\x00\x00\x04\x00\x04\x00\x00\x02\x0a\x4c\x98\x30\x61\xc2\x84\x09\x13\x26\x05\x00\x21\xf9\x04\x0d\x00\x00\x00\x00\
+        \x2c\x01\x00\x01\x00\x02\x00\x02\x00\x00\x02\x03\x14\x28\x15\x00\x21\xf9\x04\x09\x14\x00\x00\x00\x2c\x02\x00\x02\x00\x02\x00\x02\
+        \x00\x00\x02\x03\xdc\xb8\x15\x00\x21\xf9\x04\x05\x0a\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x54\x01\x00\x3b";
+    #[test]
+    fn the_pictures_of_a_gif_build_on_each_other() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let file = std::env::temp_dir().join(format!("smooth-{}.gif", std::process::id()));
+        std::fs::write(&file, GIF).unwrap();
+        let all = |t: &[u32]| t.iter().copied().enumerate().collect::<Vec<_>>();
+        let got = frames(&file, 0, all, |t| t.max(20)).unwrap();
+        assert_eq!(got.iter().map(|f| f.1).collect::<Vec<_>>(), [50, 20, 200, 100]);
+        let (red, green, blue, none) = ([0, 0, 255, 255], [0, 255, 0, 255], [255, 0, 0, 255], [0; 4]);
+        let at = |i: usize| [(0, 0), (1, 1), (2, 1), (3, 3)].map(|(x, y)| got[i].0.bgra.as_chunks::<4>().0[y * 4 + x]);
+        assert_eq!([at(0), at(1), at(2), at(3)], [[red; 4], [red, green, red, red], [red, red, red, blue], [green, red, red, none]]);
+        // Only some of them, and smaller.
+        let few = frames(&file, 2, |_| vec![(0, 70), (2, 300)], |t| t).unwrap();
+        assert_eq!(few.iter().map(|f| (f.0.w, f.1)).collect::<Vec<_>>(), [(2, 70), (2, 300)]);
+        std::fs::write(&file, &GIF[..60]).unwrap();
+        let _ = frames(&file, 0, all, |t| t);
+        let _ = std::fs::remove_file(file);
     }
 }

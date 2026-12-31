@@ -83,8 +83,19 @@ impl Mood {
             _ => (Gesture::Blink, rest),
         })
     }
-    /// In words, for a tip. What matters most comes first.
-    pub fn says(&self) -> &'static str {
+    /// In words, for a tip. What matters most comes first. `own`: it is not Snowball.
+    pub fn says(&self, own: bool) -> &'static str {
+        if own {
+            return match self.feel {
+                Feel::Spent => "Your pet has run out of limits",
+                _ if self.asleep => "Your pet is asleep",
+                Feel::Scared => "Your pet is scared: hardly anything is left",
+                Feel::Uneasy => "Your pet is nervous: little is left",
+                _ if self.works => "Your pet is working along",
+                _ if self.music => "Your pet is listening to the music",
+                _ => "Your pet is fine",
+            };
+        }
         match self.feel {
             Feel::Spent => "Snowball has run out of limits",
             _ if self.asleep => "Snowball is asleep",

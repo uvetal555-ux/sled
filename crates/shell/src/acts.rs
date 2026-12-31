@@ -706,6 +706,19 @@ impl App {
                     launch(&tools, &u);
                 });
             }
+            Act::OwnPet => {
+                self.renew_own_pet();
+                self.expect();
+                self.close(false);
+                let tools = self.st.cfg.tools.clone();
+                util::thread("open", move || {
+                    let dir = crate::own_pet::folder();
+                    if let Err(e) = crate::own_pet::prepare(&dir) {
+                        eprintln!("cannot make the folder for pictures: {e}");
+                    }
+                    launch(&tools, &dir.to_string_lossy());
+                });
+            }
             Act::Unlist(p) => {
                 self.st.recent.retain(|r| !r.1.eq_ignore_ascii_case(&p));
                 self.dirty |= topic::SEARCH;

@@ -109,6 +109,9 @@ pub enum Msg {
     /// Claude Code has written something down, and whether it is at work.
     Written,
     Work(crate::lately::Work),
+    /// Something has changed in the folder of one's own pictures, and what is in it.
+    Drawn,
+    Own(crate::own_pet::Read),
     /// See `errands.rs`.
     Errand(crate::errands::Done),
     /// The microphone could not be turned off.

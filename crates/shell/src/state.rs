@@ -414,6 +414,8 @@ pub enum Act {
     Install,
     /// Write the settings into a file of the user's choice, or take them from one.
     ChooseTool(Tool),
+    /// Open the folder with one's own pictures for Snowball's place.
+    OwnPet,
     KeepSettings,
     LoadSettings,
     Claude(Claude),
@@ -755,6 +757,8 @@ pub struct State {
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
     pub pet: crate::pet::Senses,
+    /// One's own pictures, if they are wanted and there are any.
+    pub own_pet: Option<Rc<crate::own_pet::Own>>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
@@ -937,6 +941,7 @@ impl State {
             numbers: Default::default(),
             agents: None,
             pet: Default::default(),
+            own_pet: None,
             tasks: vec![],
             jumps: vec![],
             in_tray: false,

@@ -1202,6 +1202,12 @@ impl Overlay {
             b.1.page.pet(g, hop);
         }
     }
+    /// Which picture of a face that moves is on.
+    pub fn pet_frame(&self, n: usize) {
+        for b in &self.bar {
+            b.1.page.pet_frame(n);
+        }
+    }
     pub fn has_wave(&self) -> bool {
         self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
     }

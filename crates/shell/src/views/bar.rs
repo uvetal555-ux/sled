@@ -140,7 +140,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.alt = toast.and_then(|t| super::note::about(st, &t.note, t.to == To::Flash)).unwrap_or(Act::Open(What::Menu(Menu::Bar)));
         s.detail = detail(st, i, ctx.monitor);
         if let Some(m) = super::pet::mood(st).filter(|_| i == Island::Ai) {
-            s.detail = [s.detail.as_str(), tr(m.says())].join(" · ").trim_start_matches(" · ").into();
+            s.detail = [s.detail.as_str(), tr(m.says(st.own_pet.is_some()))].join(" · ").trim_start_matches(" · ").into();
         }
         s.take = match st.pill(ctx.monitor) {
             Pill::Shot if i == Island::Pill => st.shot.map(|s| s.id),
@@ -854,7 +854,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             if let Some(m) = mood {
                 use super::pet::{H, W};
                 f.x = if f.down { 7.0 } else { 9.0 };
-                f.add(if f.down { H } else { W }, |ui, r| ui.out.pet = Some((r.center(W, H), m)));
+                f.add(if f.down { H } else { W }, |ui, r| ui.out.pet = Some((r.center(W, H), m, st.own_pet.clone())));
             }
             if all.is_empty() {
                 if pet && f.down {

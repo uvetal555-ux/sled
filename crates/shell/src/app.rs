@@ -134,6 +134,9 @@ pub enum Tick {
     Cheer,
     /// Is Claude Code at work?
     Work,
+    /// Read one's own pictures again, and go on to the next one.
+    Own,
+    Frame,
     /// Look at the programs somebody waits for.
     Awaited,
     /// Is there a new version?
@@ -1200,6 +1203,8 @@ impl App {
             Tick::Pet => self.pet_moves(),
             Tick::Cheer => self.pet_calms_down(),
             Tick::Work => self.look_at_work(),
+            Tick::Own => self.read_own_pet(),
+            Tick::Frame => self.next_frame(),
             Tick::Drives => self.look_for_drives(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -1793,6 +1798,8 @@ impl App {
             Msg::Errand(d) => self.errand(d),
             Msg::Written => self.pet_hears(),
             Msg::Work(w) => self.work(w),
+            Msg::Drawn => self.later(Tick::Own, 400),
+            Msg::Own(all) => self.own_pet(all),
             Msg::Phone(c) => self.called(c),
             Msg::Brought(all, text) => self.brought(all, text),
             Msg::Downloaded(d) => self.downloaded(d),

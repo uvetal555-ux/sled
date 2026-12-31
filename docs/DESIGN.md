@@ -496,6 +496,12 @@ tick away, and there is none while it sleeps, cannot be seen, or the power is sa
 read from its transcripts once they change: `core/turns.rs` looks at the kinds of the last entries (whose turn it is), and no text of a conversation is kept,
 shown or logged.
 
+Pictures of one's own (`ai.own_pet`) take its place: files in `pet` next to the settings, called after the mood they show. `core/own_pet.rs` knows the names, which
+face stands in for one that is missing, and how a long row is thinned out; `shell/own_pet.rs` reads the folder on a thread of its own, again whenever something in it
+changes. All pictures of a face are painted once onto one sheet behind a window, so the next one is a step of the sheet and no painting. A face that moves is
+led by a tick, only while it can be seen, and rests between two rounds where nothing goes on. What a picture does not show by itself, the body still does: the
+hop, the shiver, the sway to the music.
+
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
 titles and states, never for messages. `core/agents.rs` decides what they mean, by the rules T3 Code applies itself. A database this does not

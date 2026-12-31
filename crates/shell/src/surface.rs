@@ -681,8 +681,8 @@ impl Page {
                 }
             }
         }
-        match self.out.pet {
-            Some((r, m)) => {
+        match self.out.pet.clone() {
+            Some((r, m, own)) => {
                 let r = px(r, k);
                 if let Some(p) = self.pet.as_mut().filter(|p| (p.0.w, p.0.h) == (r.w, r.h) && p.0 != r) {
                     p.1.visual.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0.0 })?;
@@ -699,7 +699,7 @@ impl Page {
                     kids.InsertAtTop(&p.visual)?;
                     self.pet = Some((r, p));
                 }
-                self.pet.as_mut().unwrap().1.wear(m, pal, cx.motion.follow())?;
+                self.pet.as_mut().unwrap().1.wear(m, pal, own, cx.motion.follow())?;
             }
             None => {
                 if let Some(p) = self.pet.take() {
@@ -992,6 +992,11 @@ impl Page {
     pub fn pet(&self, g: smooth_core::pet::Gesture, hop: Duration) {
         if let Some(p) = &self.pet {
             let _ = p.1.act(g, hop);
+        }
+    }
+    pub fn pet_frame(&self, n: usize) {
+        if let Some(p) = &self.pet {
+            let _ = p.1.show(n);
         }
     }
     pub fn has_wave(&self) -> bool {

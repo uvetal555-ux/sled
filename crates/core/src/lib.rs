@@ -33,6 +33,7 @@ pub mod lyrics;
 pub mod night;
 pub mod offers;
 pub mod ours;
+pub mod own_pet;
 pub mod pet;
 pub mod phone;
 pub mod qr;

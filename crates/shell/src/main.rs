@@ -16,6 +16,7 @@ mod layout;
 mod lyrics;
 mod origin;
 mod overlay;
+mod own_pet;
 mod pet;
 mod phone;
 mod pick;

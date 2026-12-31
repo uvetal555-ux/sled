@@ -3,6 +3,7 @@
 use crate::app::{App, Tick};
 use crate::jobs::Msg;
 use crate::lately;
+use crate::own_pet::{self, Own};
 use crate::state::State;
 use crate::views::pet as paint;
 use crate::views::topic;
@@ -29,6 +30,8 @@ const PEEK: u64 = 5000;
 /// Claude writes often, so what it wrote is looked at only this much later.
 const SETTLE: u64 = 1500;
 const CHEER: u64 = 1700;
+/// So many of one's own pictures are next to each other on the sheet.
+const ROW: usize = 8;
 
 /// What it knows about the world.
 #[derive(Clone, Copy, Debug, Default)]
@@ -46,6 +49,13 @@ pub struct Keeper {
     seen: bool,
     looked: bool,
     watch: Option<os::files::Watch>,
+    /// The folder of one's own pictures, and which of them is on.
+    drawn: Option<os::files::Watch>,
+    wants: bool,
+    /// Somebody reads them, and has to do so again.
+    reads: bool,
+    again: bool,
+    frame: usize,
     mood: Option<Mood>,
     /// How many things it has done in this mood.
     done: u32,
@@ -56,18 +66,21 @@ impl App {
     pub fn look_after_pet(&mut self) {
         let on = self.st.cfg.ai.pet && self.st.cfg.bar.zone(Island::Ai).is_some();
         if on != self.pet.on {
-            self.pet = Keeper { on, ..Default::default() };
+            self.pet = Keeper { on, reads: self.pet.reads, ..Default::default() };
             self.st.pet = Senses::default();
-            [Tick::Pet, Tick::Work, Tick::Cheer].into_iter().for_each(|t| self.cancel(t));
+            self.st.own_pet = None;
+            [Tick::Pet, Tick::Work, Tick::Cheer, Tick::Own, Tick::Frame].into_iter().for_each(|t| self.cancel(t));
         }
         if !on {
             return;
         }
+        self.want_own_pet();
         let (was, now) = (self.pet.mood, paint::mood(&self.st));
         if was != now {
             (self.pet.mood, self.pet.done) = (now, 0);
             self.dirty |= topic::LIMITS;
             self.later(Tick::Pet, 80);
+            self.first_frame();
         }
     }
     /// Once everything is painted: nothing goes on for one that nobody can see.
@@ -76,7 +89,7 @@ impl App {
         let was = std::mem::replace(&mut self.pet.seen, sees);
         if !self.pet.seen {
             if was {
-                [Tick::Pet, Tick::Work].into_iter().for_each(|t| self.cancel(t));
+                [Tick::Pet, Tick::Work, Tick::Frame].into_iter().for_each(|t| self.cancel(t));
             }
             self.pet.looked = false;
             return;
@@ -84,6 +97,7 @@ impl App {
         if !was {
             self.watch_claude();
             self.after(Tick::Work, 0);
+            self.first_frame();
         }
         if !self.waiting(Tick::Pet) {
             self.after(Tick::Pet, 1000);
@@ -99,9 +113,88 @@ impl App {
             }
         }
     }
+    /// Read one's own pictures once they are wanted, and whenever something changes in their folder.
+    fn want_own_pet(&mut self) {
+        let wants = self.st.cfg.ai.own_pet;
+        if wants == self.pet.wants {
+            return;
+        }
+        (self.pet.wants, self.pet.drawn, self.st.own_pet) = (wants, None, None);
+        [Tick::Own, Tick::Frame].into_iter().for_each(|t| self.cancel(t));
+        self.dirty |= topic::LIMITS;
+        if wants {
+            self.after(Tick::Own, 0);
+        }
+    }
+    /// The folder may have been thrown away, and who watches it goes with it.
+    pub fn renew_own_pet(&mut self) {
+        if self.pet.wants {
+            self.pet.drawn = None;
+            self.after(Tick::Own, 300);
+        }
+    }
+    pub fn read_own_pet(&mut self) {
+        if !self.pet.wants {
+            return;
+        }
+        // One after the other, or an old answer could come last.
+        if std::mem::replace(&mut self.pet.reads, true) {
+            self.pet.again = true;
+            return;
+        }
+        let (dir, link) = (own_pet::folder(), self.link.clone());
+        if !dir.is_dir() {
+            // Somebody has thrown it away, and who watched it with it.
+            self.pet.drawn = None;
+        }
+        if self.pet.drawn.is_none() {
+            let link = self.link.clone();
+            // It has to be there to be watched.
+            let _ = std::fs::create_dir_all(&dir);
+            self.pet.drawn = os::files::watch(&dir, move || link.send(Msg::Drawn));
+        }
+        util::thread("own-pet", move || link.send(Msg::Own(own_pet::read(&dir))));
+    }
+    pub fn own_pet(&mut self, all: own_pet::Read) {
+        self.pet.reads = false;
+        if std::mem::take(&mut self.pet.again) {
+            self.after(Tick::Own, 0);
+        } else if self.pet.wants {
+            self.st.own_pet = own_pet::Own::new(all);
+            self.dirty |= topic::LIMITS | topic::VIEW;
+            self.first_frame();
+        }
+    }
+    /// Another face begins with its first picture.
+    fn first_frame(&mut self) {
+        self.cancel(Tick::Frame);
+        self.pet.frame = 0;
+        for s in &self.screens {
+            s.pet_frame(0);
+        }
+        let Some(time) = self.frame_time() else { return };
+        self.after(Tick::Frame, time);
+    }
+    /// How long the picture stays that is on, if another one follows.
+    fn frame_time(&self) -> Option<u64> {
+        let (s, wanted) = self.st.own_pet.as_ref()?.pick(self.pet.mood.as_ref()?);
+        (self.pet.seen && s.moves()).then(|| s.time(self.pet.frame, wanted))
+    }
+    pub fn next_frame(&mut self) {
+        let Some(count) = self.st.own_pet.as_ref().zip(self.pet.mood.as_ref()).map(|(o, m)| o.pick(m).0.frames.len()) else { return };
+        let still = self.motion.reduced || self.st.saving();
+        self.pet.frame = if still { 0 } else { (self.pet.frame + 1) % count };
+        for s in &self.screens {
+            s.pet_frame(self.pet.frame);
+        }
+        if let Some(time) = self.frame_time() {
+            self.after(Tick::Frame, if still { PEEK } else { time });
+        }
+    }
     /// Whether it moves to what is playing.
     pub fn pet_dances(&self) -> bool {
-        self.pet.on && self.pet.mood.is_some_and(|m| m.dances()) && self.screens.iter().any(|s| s.has_pet())
+        let own = |m: &Mood| self.st.own_pet.as_ref().is_some_and(|o| paint::dances_itself(o, m));
+        self.pet.on && self.pet.mood.is_some_and(|m| m.dances() && !own(&m)) && self.screens.iter().any(|s| s.has_pet())
     }
     /// Claude has answered, or there is enough again.
     pub fn cheer_up(&mut self) {
@@ -186,6 +279,10 @@ pub struct Pet {
     desk: Layer,
     paws: [Layer; 2],
     drop: Layer,
+    /// A picture of one's own: a window onto a sheet with all of them.
+    window: ContainerVisual,
+    sheet: Layer,
+    own: Option<Rc<Own>>,
     scale: f32,
     worn: Option<(Mood, Palette)>,
     sway: Cell<Sway>,
@@ -215,42 +312,90 @@ impl Pet {
         let paws = [layer(&visual, paint::PAWS[0])?, layer(&visual, paint::PAWS[1])?];
         let drop = layer(&visual, paint::DROP)?;
         drop.visual.SetOpacity(0.0)?;
-        Ok(Pet { visual, whole, body, eyes, desk, paws, drop, scale: k, worn: None, sway: Cell::default(), jumps: Cell::new(None) })
+        let (window, sheet) = (c.CreateContainerVisual()?, gfx.layer()?);
+        window.SetOffset(v3((paint::OWN.x * k).round(), (paint::OWN.y * k).round()))?;
+        window.SetSize(Vector2 { X: Self::cell(k), Y: Self::cell(k) })?;
+        window.SetClip(&c.CreateInsetClip()?)?;
+        window.SetIsVisible(false)?;
+        window.Children()?.InsertAtTop(&sheet.visual)?;
+        whole.Children()?.InsertAtTop(&window)?;
+        Ok(Pet { visual, whole, body, eyes, desk, paws, drop, window, sheet, own: None, scale: k, worn: None, sway: Cell::default(), jumps: Cell::new(None) })
     }
     /// Look like this. `on`: how it gets into another posture, `None` at once.
-    pub fn wear(&mut self, m: Mood, c: &Palette, on: Option<Spring>) -> Result<()> {
-        if self.worn.as_ref().is_some_and(|w| w.0 == m && w.1 == *c) && !self.body.stale() {
+    pub fn wear(&mut self, m: Mood, c: &Palette, own: Option<Rc<Own>>, on: Option<Spring>) -> Result<()> {
+        let same = match (&self.own, &own) {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if same && self.worn.as_ref().is_some_and(|w| w.0 == m && w.1 == *c) && !self.drop.stale() {
             return Ok(());
         }
         let k = self.scale;
         // One that has just come stands as it feels.
         let on = on.filter(|_| self.worn.is_some());
-        self.body.paint(paint::W, paint::H, k, |p| paint::body(p, &m, c))?;
-        self.eyes.paint(paint::EYES.w, paint::EYES.h, k, |p| paint::eyes(p, &m, c))?;
-        self.desk.paint(paint::DESK.w, paint::DESK.h, k, |p| paint::desk(p, c))?;
-        for l in &self.paws {
-            l.paint(paint::PAWS[0].w, paint::PAWS[0].h, k, |p| paint::paw(p, &m, c))?;
-        }
         self.drop.paint(paint::DROP.w, paint::DROP.h, k, |p| paint::drop(p))?;
-        for l in [&self.desk, &self.paws[0], &self.paws[1]] {
-            l.visual.SetIsVisible(m.works)?;
+        self.window.SetIsVisible(own.is_some())?;
+        for l in [&self.body, &self.eyes] {
+            l.visual.SetIsVisible(own.is_none())?;
         }
-        // The new face opens its eyes.
-        if on.is_some() {
-            keys(&self.eyes.visual, h!("Scale.Y"), &[(0.0, 0.08), (1.0, 1.0)], Duration::from_millis(120))?;
+        for l in [&self.desk, &self.paws[0], &self.paws[1]] {
+            l.visual.SetIsVisible(m.works && own.is_none())?;
+        }
+        self.own = own;
+        match self.own.clone() {
+            Some(o) => self.lay_out(o.pick(&m).0)?,
+            None => self.paint(&m, c, on.is_some())?,
         }
         // Without strength it sinks down.
-        let (wide, high) = Self::posture(&m);
+        let (wide, high) = self.posture(&m);
         go(&self.whole, h!("Scale.X"), None, wide, on, Duration::ZERO)?;
         go(&self.whole, h!("Scale.Y"), None, high, on, Duration::ZERO)?;
-        if !m.dances() {
+        if !m.dances() || self.own.as_ref().is_some_and(|o| paint::dances_itself(o, &m)) {
             self.jumps.set(None);
             self.rest(on)?;
         }
         self.worn = Some((m, *c));
         Ok(())
     }
-    fn posture(m: &Mood) -> (f32, f32) {
+    /// The side of one picture on the sheet.
+    fn cell(k: f32) -> f32 {
+        (paint::OWN.w * k).ceil()
+    }
+    /// All pictures of a face next to each other, so that another one is only a step of the sheet.
+    fn lay_out(&self, s: &own_pet::Strip) -> Result<()> {
+        let (k, n) = (self.scale, s.frames.len());
+        let (cell, rows) = (Self::cell(k) / k, n.div_ceil(ROW));
+        self.sheet.paint(cell * n.min(ROW) as f32, cell * rows as f32, k, |p| {
+            for (i, f) in s.frames.iter().enumerate() {
+                p.image_fit(&f.0, Rect { x: (i % ROW) as f32 * cell, y: (i / ROW) as f32 * cell, w: cell, h: cell }, 1.0);
+            }
+        })?;
+        self.show(0)
+    }
+    /// Go on to one of the pictures.
+    pub fn show(&self, n: usize) -> Result<()> {
+        let cell = Self::cell(self.scale);
+        self.sheet.visual.SetOffset(v3((n % ROW) as f32 * -cell, (n / ROW) as f32 * -cell))
+    }
+    fn paint(&self, m: &Mood, c: &Palette, soft: bool) -> Result<()> {
+        let k = self.scale;
+        self.body.paint(paint::W, paint::H, k, |p| paint::body(p, m, c))?;
+        self.eyes.paint(paint::EYES.w, paint::EYES.h, k, |p| paint::eyes(p, m, c))?;
+        self.desk.paint(paint::DESK.w, paint::DESK.h, k, |p| paint::desk(p, c))?;
+        for l in &self.paws {
+            l.paint(paint::PAWS[0].w, paint::PAWS[0].h, k, |p| paint::paw(p, m, c))?;
+        }
+        // The new face opens its eyes.
+        if soft {
+            keys(&self.eyes.visual, h!("Scale.Y"), &[(0.0, 0.08), (1.0, 1.0)], Duration::from_millis(120))?;
+        }
+        Ok(())
+    }
+    fn posture(&self, m: &Mood) -> (f32, f32) {
+        // A picture of just that shows it already.
+        if self.own.as_ref().is_some_and(|o| o.pick(m).0.face == o.pick(m).1) {
+            return (1.0, 1.0);
+        }
         match m.feel {
             Feel::Spent => (1.08, 0.84),
             _ if m.asleep => (1.05, 0.92),
@@ -272,7 +417,7 @@ impl Pet {
     pub fn hear(&self, v: &[f32; 5], time: Duration) -> Result<()> {
         let Some((m, _)) = &self.worn else { return Ok(()) };
         let quiet = *v == [0.0; 5];
-        if !m.dances() || self.jumps.get().is_some_and(|t| Instant::now() < t) {
+        if !m.dances() || self.own.as_ref().is_some_and(|o| paint::dances_itself(o, m)) || self.jumps.get().is_some_and(|t| Instant::now() < t) {
             return Ok(());
         }
         let mut s = self.sway.get();
@@ -282,12 +427,19 @@ impl Pet {
         let slow = time.mul_f32(if quiet { 1.0 } else { 2.5 });
         glide(&self.whole, h!("Offset.Y"), -up * 2.4 * self.scale, time)?;
         glide(&self.whole, h!("RotationAngleInDegrees"), side * 8.0, slow)?;
-        glide(&self.whole, h!("Scale.Y"), if quiet { Self::posture(m).1 } else { 0.97 + up * 0.07 }, time)
+        glide(&self.whole, h!("Scale.Y"), if quiet { self.posture(m).1 } else { 0.97 + up * 0.07 }, time)
     }
     /// Move once. `hop`: how long a hop takes, nothing where they are not wanted.
     pub fn act(&self, g: Gesture, hop: Duration) -> Result<()> {
         let (k, ms) = (self.scale, Duration::from_millis);
         let eyes = &self.eyes.visual;
+        if let Some((o, (m, _))) = self.own.as_ref().zip(self.worn.as_ref()) {
+            let (s, wanted) = o.pick(m);
+            // One that moves by itself, or that shows the sweat, needs no help.
+            if s.face == wanted && (s.moves() || g == Gesture::Fret) {
+                return Ok(());
+            }
+        }
         let look = |far: f32| {
             let x = (paint::EYES.x * k).round();
             let far = far * k;
@@ -318,7 +470,7 @@ impl Pet {
                 keys(&self.whole, h!("Offset.X"), &shakes, ms(620))
             }
             Gesture::Sigh => {
-                let high = self.worn.as_ref().map_or(1.0, |w| Self::posture(&w.0).1);
+                let high = self.worn.as_ref().map_or(1.0, |w| self.posture(&w.0).1);
                 keys(&self.whole, h!("Scale.Y"), &[(0.35, high * 1.07), (1.0, high)], ms(1900))
             }
             Gesture::Cheer => {

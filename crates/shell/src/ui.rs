@@ -244,7 +244,7 @@ pub struct Out {
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
     /// Where Snowball is, and how it feels.
-    pub pet: Option<(Rect, smooth_core::pet::Mood)>,
+    pub pet: Option<(Rect, smooth_core::pet::Mood, Option<Rc<crate::own_pet::Own>>)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,

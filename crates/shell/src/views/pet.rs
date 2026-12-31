@@ -1,8 +1,10 @@
 //! Snowball: a fluffy ball of snow with two ears and a scarf. It is painted in parts, as they move on their own (`crate::pet`).
+use crate::own_pet::Own;
 use crate::state::State;
 use smooth_compose::painter::{Align, Painter, TextStyle};
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::Showing;
+use smooth_core::own_pet::Face;
 use smooth_core::pet::{Around, Feel, Mood};
 use smooth_core::usage::{seats, Plan};
 use smooth_core::{config::Number, rect, Rect};
@@ -11,6 +13,8 @@ pub const W: f32 = 30.0;
 pub const H: f32 = 32.0;
 /// Where it stands.
 pub const GROUND: f32 = 29.0;
+/// Where a picture of one's own is.
+pub const OWN: Rect = Rect { x: 0.0, y: 1.0, w: 30.0, h: 30.0 };
 /// The parts that move apart from the body: where they are on the whole.
 pub const EYES: Rect = Rect { x: 8.0, y: 12.0, w: 14.0, h: 10.0 };
 pub const DESK: Rect = Rect { x: 5.0, y: 22.0, w: 20.0, h: 9.0 };
@@ -30,6 +34,12 @@ pub fn mood(st: &State) -> Option<Mood> {
     let used = on_bar.filter_map(|(p, _)| p.main(Number::Fullest, now).map(|w| w.used).or_else(|| gone(p))).fold(0.0, f32::max);
     let music = st.track.as_ref().is_some_and(|t| t.playing);
     Some(Mood::new(Around { used, works: st.pet.works || st.agents_work(), music, away: st.pet.away, cheer: st.pet.cheer }))
+}
+
+/// Whether one's own picture for the music moves already.
+pub fn dances_itself(o: &Own, m: &Mood) -> bool {
+    let s = o.pick(m).0;
+    s.face == Face::Music && s.moves()
 }
 
 struct Coat {
@@ -164,8 +174,11 @@ pub fn drop(p: &Painter) {
 }
 
 /// All of it at rest, for pictures.
-pub fn whole(p: &mut Painter, m: &Mood, c: &Palette, r: Rect) {
+pub fn whole(p: &mut Painter, m: &Mood, c: &Palette, own: Option<&Own>, r: Rect) {
     p.inner(r, |p| {
+        if let Some((s, _)) = own.map(|o| o.pick(m)) {
+            return p.image_fit(&s.frames[0].0, OWN, 1.0);
+        }
         body(p, m, c);
         p.inner(EYES, |p| eyes(p, m, c));
         if m.works {

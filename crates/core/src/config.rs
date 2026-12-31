@@ -1091,6 +1091,8 @@ pub struct Ai {
     pub warn: bool,
     /// Snowball lives next to them.
     pub pet: bool,
+    /// Pictures of one's own in its place.
+    pub own_pet: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Showing>,
 }
@@ -1358,6 +1360,7 @@ impl Default for Ai {
             grouped: false,
             warn: true,
             pet: true,
+            own_pet: false,
             accounts: BTreeMap::new(),
         }
     }

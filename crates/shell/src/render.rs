@@ -69,6 +69,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 if has("light") { [0xfffaef, 0x3d3d3d, 0x903909, 0xfff5e3, 0x1c5e75] } else { [0x000000, 0xffffff, 0xd6b4fd, 0x2b2b2b, 0x8080ff] }.map(rgb);
             st.contrast = Some(Contrast { window, text, highlight, highlight_text, link });
         }
+        if st.cfg.ai.own_pet {
+            st.own_pet = crate::own_pet::Own::new(crate::own_pet::read(&crate::own_pet::folder()));
+        }
         if has("pets") {
             return pets(&gfx, &st, scale, args.last().filter(|a| a.ends_with(".png")).map_or("pets.png", |a| a.as_str()));
         }
@@ -881,7 +884,7 @@ fn pets(gfx: &Rc<Gfx>, st: &State, scale: f32, to: &str) -> Result<()> {
     let bgra = gfx.offscreen(pw, ph, scale, |p| {
         p.fill(p.area(), 0.0, if st.pal.dark { rgb(0x1b1e29) } else { rgb(0xeef1f7) });
         for (i, a) in all.into_iter().enumerate() {
-            views::pet::whole(p, &Mood::new(a), &st.pal, rect(10.0 + 40.0 * i as f32, 7.0, views::pet::W, views::pet::H));
+            views::pet::whole(p, &Mood::new(a), &st.pal, st.own_pet.as_deref(), rect(10.0 + 40.0 * i as f32, 7.0, views::pet::W, views::pet::H));
         }
     })?;
     os::image::save_png(std::path::Path::new(to), &Pixels { w: pw, h: ph, bgra })
@@ -940,8 +943,8 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                 p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
             }
         }
-        if let Some((r, m)) = out.pet {
-            views::pet::whole(p, &m, &st.pal, r);
+        if let Some((r, m, own)) = &out.pet {
+            views::pet::whole(p, m, &st.pal, own.as_deref(), *r);
         }
         for (r, t, s) in out.marquee.iter().chain(&out.verse) {
             p.mirror(st.rtl);
