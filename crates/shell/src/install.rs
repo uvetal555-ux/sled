@@ -194,7 +194,7 @@ pub fn failed(e: &Error) {
 
 const FLAG: &str = "--claude-statusline";
 
-fn claude_settings() -> PathBuf {
+pub fn claude_settings() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| folder("USERPROFILE", ".claude")).join("settings.json")
 }
 /// Whose limits a status line tells. Who has several accounts gives each a folder of its own; the usual one is where every program is sent.

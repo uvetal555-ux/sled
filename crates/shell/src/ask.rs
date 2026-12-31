@@ -65,6 +65,10 @@ impl Memory {
                 Audience::Panel => !within(AGAIN),
             }
     }
+    /// The same, but on the bar numbers that are changing are as interesting as in an open panel. `works`: whether they are.
+    fn due_at_work(&self, now: i64, seen: Option<i64>, by: Audience, works: impl FnOnce() -> bool) -> bool {
+        self.due(now, seen, by) || by == Audience::Bar && self.due(now, seen, Audience::Panel) && works()
+    }
     fn heard(&mut self, answer: Result<Report, Outcome>) {
         self.outcome = match answer {
             Ok(Report::Limits(p)) => {
@@ -95,7 +99,8 @@ pub fn ask(who: Who, seen: Option<i64>, by: Audience) -> bool {
     {
         let mut m = MEMORY[who as usize].lock().unwrap();
         let now = util::now();
-        if !m.due(now, seen, by) {
+        let works = || who == Who::Claude && crate::install::claude_settings().parent().is_some_and(|home| crate::lately::worked(home, AGAIN));
+        if !m.due_at_work(now, seen, by, works) {
             return false;
         }
         // Nobody else asks while this one waits for the answer.
@@ -247,6 +252,14 @@ mod tests {
         assert!(due(Some(3200), Outcome::Limits, None, Audience::Bar) && !due(Some(3201), Outcome::Limits, None, Audience::Bar), "every half hour on the bar");
         assert!(due(Some(9000), Outcome::Limits, Some(9000), Audience::Panel), "the clock was set back");
         assert!(!due(Some(0), Outcome::Spent, None, Audience::Panel), "never again");
+    }
+    #[test]
+    fn asks_more_often_on_the_bar_while_it_is_used() {
+        let due = |at, outcome, by, works| Memory { at: Some(at), outcome, plan: None }.due_at_work(5000, None, by, || works);
+        assert!(due(4400, Outcome::Limits, Audience::Bar, true) && !due(4401, Outcome::Limits, Audience::Bar, true));
+        assert!(!due(4400, Outcome::Limits, Audience::Bar, false), "nothing changes");
+        assert!(!due(0, Outcome::Limits, Audience::Nobody, true), "nobody sees it");
+        assert!(!due(0, Outcome::Spent, Audience::Bar, true), "never again");
     }
     #[test]
     fn takes_the_newest_program_that_knows_the_question() {

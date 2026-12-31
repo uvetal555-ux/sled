@@ -485,7 +485,8 @@ colour of the text. A service without one has its first letter. Where its progra
 Claude Code and Codex can be asked for the numbers of right now (`shell/ask.rs`, two switches, both off at first). Codex is asked through the server it brings
 for editors, `codex app-server`. Claude Code is asked `/usage`, which it answers by itself, with `--safe-mode` so that hooks and plugins stay out of it; if the
 answer ever says that it cost something, it is not asked again until Smooth starts anew. Both only while somebody can see the numbers: at most every ten minutes while the panel is open, every
-thirty while they are only on the bar, and not when a file has newer ones. `platform/ask.rs` starts them without a window and gives them thirty seconds. They
+thirty while they are only on the bar, and not when a file has newer ones. Sled asks Claude Code every ten
+minutes on the bar as well while its transcripts change (`shell/lately.rs`, dates only): an editor like VS Code runs no status line. `platform/ask.rs` starts them without a window and gives them thirty seconds. They
 live in a job that ends them with everything they started. Neither the keys they sign in with nor the addresses they call are any business of Smooth: a service that has no such
 command, or whose terms do not allow another program to start it, is left out.
 

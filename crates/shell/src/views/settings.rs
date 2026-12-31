@@ -1207,6 +1207,7 @@ fn keys(l: &mut List) {
 /// How it went when a program was asked for its limits.
 fn asked(o: Outcome, who: Who) -> String {
     match o {
+        Outcome::None | Outcome::Limits if who == Who::Claude => tr("For VS Code and other editors. Starts it for a moment now and then, which costs nothing from the limit"),
         Outcome::None | Outcome::Limits => tr("Starts it for a moment now and then. That costs nothing from the limit"),
         Outcome::Missing if who == Who::Claude => tr("Claude Code was not found on this computer"),
         Outcome::Missing => tr("Codex was not found on this computer"),
@@ -1238,7 +1239,8 @@ fn ai(l: &mut List) {
         l.toggle("Orca", &sub, cfg.ai.orca, |c| c.ai.orca ^= true);
     }
     let (now, sub) = match (cfg.ai.claude, st.claude_ready, st.found.claude) {
-        (true, true, _) => (Claude::Code, tr("Connected: limits update while you use it")),
+        (true, true, _) if cfg.ai.ask_claude => (Claude::Code, tr("Connected: limits update in a terminal and in VS Code")),
+        (true, true, _) => (Claude::Code, tr("Connected, but only in a terminal. For VS Code, switch on the next one")),
         (true, _, true) => (Claude::App, tr("Claude Code also tells when limits start over")),
         (false, _, true) => (Claude::Off, tr("Nothing is read")),
         // It is asked instead of connected.

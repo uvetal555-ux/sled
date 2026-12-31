@@ -764,7 +764,10 @@ impl App {
             Act::Claude(to) => {
                 let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
                 match &done {
-                    Ok(()) if to == Claude::Code => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
+                    Ok(()) if to == Claude::Code => {
+                        let shown = self.st.cfg.bar.zone(Island::Ai).is_some();
+                        self.say("Claude Code", tr(if shown { "Connected. The limits appear in a moment." } else { "Connected. To see the limits on the bar, switch on “Show this island” below." }));
+                    }
                     Ok(()) => {}
                     Err(e) => self.say(tr("That did not work"), e),
                 }
@@ -773,6 +776,8 @@ impl App {
                         c.ai.claude = to != Claude::Off;
                         // Off is off: nothing is started either.
                         c.ai.ask_claude &= c.ai.claude;
+                        // An editor like VS Code runs no status line, so there it has to be asked.
+                        c.ai.ask_claude |= to == Claude::Code;
                     });
                 }
                 self.after(Tick::Limits, 0);

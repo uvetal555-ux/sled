@@ -11,6 +11,7 @@ mod input;
 mod install;
 mod jobs;
 mod known;
+mod lately;
 mod layout;
 mod lyrics;
 mod origin;
