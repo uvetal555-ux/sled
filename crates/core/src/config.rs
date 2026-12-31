@@ -1089,6 +1089,8 @@ pub struct Ai {
     /// In the panel one card for each service, with its accounts in short lines.
     pub grouped: bool,
     pub warn: bool,
+    /// Snowball lives next to them.
+    pub pet: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Showing>,
 }
@@ -1355,6 +1357,7 @@ impl Default for Ai {
             detail: Detail::Rings,
             grouped: false,
             warn: true,
+            pet: true,
             accounts: BTreeMap::new(),
         }
     }

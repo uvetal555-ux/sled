@@ -139,6 +139,9 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let toast = st.toast.as_ref().filter(|_| i == Island::Pill && st.pill(ctx.monitor) == Pill::Toast);
         s.alt = toast.and_then(|t| super::note::about(st, &t.note, t.to == To::Flash)).unwrap_or(Act::Open(What::Menu(Menu::Bar)));
         s.detail = detail(st, i, ctx.monitor);
+        if let Some(m) = super::pet::mood(st).filter(|_| i == Island::Ai) {
+            s.detail = [s.detail.as_str(), tr(m.says())].join(" · ").trim_start_matches(" · ").into();
+        }
         s.take = match st.pill(ctx.monitor) {
             Pill::Shot if i == Island::Pill => st.shot.map(|s| s.id),
             Pill::Toast if i == Island::Pill => offered(st),
@@ -846,21 +849,34 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     all.insert(0, (None, first));
                 }
             }
+            let mood = super::pet::mood(st);
+            let pet = mood.is_some();
+            if let Some(m) = mood {
+                use super::pet::{H, W};
+                f.x = if f.down { 7.0 } else { 9.0 };
+                f.add(if f.down { H } else { W }, |ui, r| ui.out.pet = Some((r.center(W, H), m)));
+            }
             if all.is_empty() {
-                if f.down {
+                if pet && f.down {
+                } else if f.down {
                     f.add(24.0, |ui, r| ui.p.icon(g::BOLT, r, 15.0, c.dim));
                 } else {
-                    f.icon(g::BOLT, 14.0, c.dim);
+                    if !pet {
+                        f.icon(g::BOLT, 14.0, c.dim);
+                    }
                     f.gap(7.0);
                     f.text(tr("AI limits"), 12.5, 400, c.dim);
                 }
             }
             let edge = (f.h - size) / 2.0;
+            if pet && !all.is_empty() {
+                f.gap(if f.down { 4.0 } else { 7.0 });
+            }
             for (i, (p, windows)) in all.iter().enumerate() {
                 let ringed = !windows.is_empty();
                 match i {
-                    0 if quiet && ringed => f.x = edge,
-                    0 => f.gap(if f.down { 3.0 } else { 0.0 }),
+                    0 if quiet && ringed && !pet => f.x = edge,
+                    0 => f.gap(if f.down && !pet { 3.0 } else { 0.0 }),
                     _ => f.gap(if quiet && ringed { 8.0 } else { 12.0 }),
                 }
                 let mark = if ringed { mark } else { 16.0 };

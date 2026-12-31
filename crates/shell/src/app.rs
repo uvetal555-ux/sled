@@ -129,6 +129,11 @@ pub enum Tick {
     Agents,
     /// Has somebody else changed the settings file?
     Reread,
+    /// Snowball does something, and is done being glad.
+    Pet,
+    Cheer,
+    /// Is Claude Code at work?
+    Work,
     /// Look at the programs somebody waits for.
     Awaited,
     /// Is there a new version?
@@ -377,6 +382,7 @@ pub struct App {
     looks: u32,
     /// The player whose sound moves the bars.
     listening: Option<String>,
+    pub pet: crate::pet::Keeper,
     /// Whether the volume of single programs can be seen.
     mixing: bool,
     /// Whether somebody can see the words.
@@ -559,6 +565,7 @@ impl App {
             visible: true,
             looks: 0,
             listening: None,
+            pet: Default::default(),
             mixing: false,
             sings: false,
             used: (String::new(), util::now()),
@@ -705,6 +712,7 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        self.look_after_pet();
         if self.dirty != 0 {
             if self.dirty & topic::TRAY != 0 {
                 self.check_tray();
@@ -717,6 +725,7 @@ impl App {
                 self.refresh(topic::VIEW);
             }
         }
+        self.look_for_pet();
         if self.peeked.is_some_and(|h| !self.looks_at(h)) {
             self.end_peek();
         }
@@ -808,7 +817,7 @@ impl App {
 
     /// Can one of these islands be seen on some screen? One that found no room there cannot. Next to a game it can, on
     /// another screen.
-    fn shows(&self, which: impl Fn(Island) -> bool) -> bool {
+    pub fn shows(&self, which: impl Fn(Island) -> bool) -> bool {
         self.visible && self.screens.iter().any(|s| s.side == Side::Here && s.bar.iter().any(|b| which(b.0)))
     }
     /// Start and stop whatever costs something, depending on what is on show.
@@ -903,7 +912,7 @@ impl App {
         // Also during a game: a screen that it covers shows no wave, and the others are still looked at. While the keys of
         // the music are there, the wave is only away for a moment.
         let wave = self.st.keys.is_some() || self.screens.iter().any(|s| s.has_wave());
-        let dance = self.visible && playing && !self.motion.reduced && !self.st.saving() && wave;
+        let dance = self.visible && playing && !self.motion.reduced && !self.st.saving() && (wave || self.pet_dances());
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
             self.listening = player.clone();
@@ -1188,6 +1197,9 @@ impl App {
             Tick::Rooms if !taskbar::calm(Duration::from_millis(100)) => self.after(Tick::Rooms, 100),
             Tick::Rooms => self.rooms.follow(),
             Tick::Awaited => self.look_at_awaited(),
+            Tick::Pet => self.pet_moves(),
+            Tick::Cheer => self.pet_calms_down(),
+            Tick::Work => self.look_at_work(),
             Tick::Drives => self.look_for_drives(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -1640,7 +1652,7 @@ impl App {
                 let Some(v) = active_levels(self.listening.is_some(), playing, v) else { return };
                 st.levels = v;
                 let flat = v == [0.0; os::audio::BANDS];
-                for s in self.screens.iter().filter(|s| flat || s.has_wave()) {
+                for s in self.screens.iter().filter(|s| flat || s.has_wave() || s.has_pet()) {
                     s.levels(&v, Duration::from_millis(60));
                 }
             }
@@ -1779,6 +1791,8 @@ impl App {
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Errand(d) => self.errand(d),
+            Msg::Written => self.pet_hears(),
+            Msg::Work(w) => self.work(w),
             Msg::Phone(c) => self.called(c),
             Msg::Brought(all, text) => self.brought(all, text),
             Msg::Downloaded(d) => self.downloaded(d),
@@ -3360,15 +3374,19 @@ impl App {
     fn limits(&mut self) {
         let now = util::now();
         let seats = usage::seats(&self.st.cfg.ai, &self.st.accounts);
-        let mut news = vec![];
+        let (mut news, mut fresh) = (vec![], false);
         for (p, seat) in self.st.accounts.iter().zip(seats) {
             for w in &p.windows {
                 let is = w.current(now);
                 let was = self.used_up.insert((p.id.clone(), w.label.clone(), w.length), is.used);
                 if let Some(t) = was.and_then(|was| usage::turn(was, is.used)).filter(|_| seat != Showing::Hidden) {
+                    fresh |= t == Turn::Fresh && seat == Showing::Bar;
                     news.push((p.name.clone(), t, is));
                 }
             }
+        }
+        if fresh {
+            self.cheer_up();
         }
         if self.st.cfg.ai.warn && !self.quiet() {
             for (name, t, w) in news {

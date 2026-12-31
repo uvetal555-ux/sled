@@ -243,6 +243,8 @@ pub struct Out {
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
+    /// Where Snowball is, and how it feels.
+    pub pet: Option<(Rect, smooth_core::pet::Mood)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
@@ -265,6 +267,7 @@ impl Out {
         self.pin_cells.iter_mut().chain(&mut self.leaves).chain(&mut self.caret).chain(&mut self.centre).for_each(flip);
         self.body.iter_mut().chain(&mut self.day).chain(&mut self.ring).for_each(|b| flip(&mut b.0));
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
+        self.pet.iter_mut().for_each(|p| flip(&mut p.0));
         self.marquee.iter_mut().chain(&mut self.verse).for_each(|t| flip(&mut t.0));
     }
 }

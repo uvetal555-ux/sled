@@ -754,6 +754,7 @@ pub struct State {
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
+    pub pet: crate::pet::Senses,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
@@ -935,6 +936,7 @@ impl State {
             progress: Default::default(),
             numbers: Default::default(),
             agents: None,
+            pet: Default::default(),
             tasks: vec![],
             jumps: vec![],
             in_tray: false,

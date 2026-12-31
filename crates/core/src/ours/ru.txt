@@ -145,3 +145,12 @@ Connected. To see the limits on the bar, switch on “Show this island” below.
 For VS Code and other editors. Starts it for a moment now and then, which costs nothing from the limit = Нужно для VS Code и других редакторов. Время от времени ненадолго запускает его, лимит не расходуется
 Connected: limits update in a terminal and in VS Code = Подключено: лимиты обновляются и в терминале, и в VS Code
 Connected, but only in a terminal. For VS Code, switch on the next one = Подключено, но только для терминала. Для VS Code включите следующий пункт
+Snowball lives next to the limits = Снежок живёт рядом с лимитами
+It works when Claude does, sways to the music, and gets scared when little is left = Работает вместе с Claude, качается под музыку и пугается, когда лимитов мало
+Snowball has run out of limits = У Снежка кончились лимиты
+Snowball is asleep = Снежок спит
+Snowball is scared: hardly anything is left = Снежку страшно: лимитов почти не осталось
+Snowball is nervous: little is left = Снежок волнуется: лимитов мало
+Snowball is working along = Снежок работает
+Snowball is listening to the music = Снежок слушает музыку
+Snowball is fine = Снежок спокоен

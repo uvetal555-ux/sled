@@ -1194,6 +1194,14 @@ impl Overlay {
             s.page.levels(v, time);
         }
     }
+    pub fn has_pet(&self) -> bool {
+        self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_pet())
+    }
+    pub fn pet(&self, g: smooth_core::pet::Gesture, hop: Duration) {
+        for b in self.bar.iter().filter(|b| self.side.shows(b.0)) {
+            b.1.page.pet(g, hop);
+        }
+    }
     pub fn has_wave(&self) -> bool {
         self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
     }

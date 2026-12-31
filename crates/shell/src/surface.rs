@@ -1,5 +1,6 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
+use crate::pet::Pet;
 use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
@@ -469,6 +470,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    pet: Option<(Rect, Pet)>,
     marquee: Option<(Rect, String, Marquee)>,
     lyrics: Option<Lyrics>,
     verse: Option<(Rect, String, Verse)>,
@@ -506,6 +508,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            pet: None,
             marquee: None,
             lyrics: None,
             verse: None,
@@ -675,6 +678,32 @@ impl Page {
             None => {
                 if let Some(w) = self.wave.take() {
                     self.part_out(cx, w.2.visual.cast()?, soft)?;
+                }
+            }
+        }
+        match self.out.pet {
+            Some((r, m)) => {
+                let r = px(r, k);
+                if let Some(p) = self.pet.as_mut().filter(|p| (p.0.w, p.0.h) == (r.w, r.h) && p.0 != r) {
+                    p.1.visual.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0.0 })?;
+                    p.0 = r;
+                }
+                if self.pet.as_ref().is_none_or(|p| p.0 != r) {
+                    if let Some(p) = self.pet.take() {
+                        self.part_out(cx, p.1.visual.cast()?, soft)?;
+                    }
+                    let p = Pet::new(cx.gfx, r, k)?;
+                    if soft {
+                        fade(&p.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                    }
+                    kids.InsertAtTop(&p.visual)?;
+                    self.pet = Some((r, p));
+                }
+                self.pet.as_mut().unwrap().1.wear(m, pal, cx.motion.follow())?;
+            }
+            None => {
+                if let Some(p) = self.pet.take() {
+                    self.part_out(cx, p.1.visual.cast()?, soft)?;
                 }
             }
         }
@@ -952,6 +981,17 @@ impl Page {
     pub fn levels(&self, v: &[f32; 5], time: Duration) {
         if let Some(w) = &self.wave {
             let _ = w.2.set(v, time);
+        }
+        if let Some(p) = &self.pet {
+            let _ = p.1.hear(v, time);
+        }
+    }
+    pub fn has_pet(&self) -> bool {
+        self.pet.is_some()
+    }
+    pub fn pet(&self, g: smooth_core::pet::Gesture, hop: Duration) {
+        if let Some(p) = &self.pet {
+            let _ = p.1.act(g, hop);
         }
     }
     pub fn has_wave(&self) -> bool {

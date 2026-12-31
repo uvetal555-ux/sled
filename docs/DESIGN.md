@@ -490,6 +490,12 @@ minutes on the bar as well while its transcripts change (`shell/lately.rs`, date
 live in a job that ends them with everything they started. Neither the keys they sign in with nor the addresses they call are any business of Smooth: a service that has no such
 command, or whose terms do not allow another program to start it, is left out.
 
+Snowball (Sled only, `ai.pet`) sits at the start of that island. `core/pet.rs` decides from the limits, the music and whether Claude Code is at work how it feels and
+what it does next, `shell/pet.rs` moves it, `views/pet.rs` paints it. Every movement is a single animation of the compositor that ends; the next one is a
+tick away, and there is none while it sleeps, cannot be seen, or the power is saved. It dances to the same five bands as the wave. Whether Claude Code works is
+read from its transcripts once they change: `core/turns.rs` looks at the kinds of the last entries (whose turn it is), and no text of a conversation is kept,
+shown or logged.
+
 The agents of T3 Code come from its database, `userdata/statev2.sqlite`. It is opened read-only and only for the length of one query (3 ms on a
 database of 1.2 GB), because T3 Code replaces the file when it tidies up, and only after its write-ahead log has changed. The query asks for
 titles and states, never for messages. `core/agents.rs` decides what they mean, by the rules T3 Code applies itself. A database this does not

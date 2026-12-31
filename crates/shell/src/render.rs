@@ -69,6 +69,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 if has("light") { [0xfffaef, 0x3d3d3d, 0x903909, 0xfff5e3, 0x1c5e75] } else { [0x000000, 0xffffff, 0xd6b4fd, 0x2b2b2b, 0x8080ff] }.map(rgb);
             st.contrast = Some(Contrast { window, text, highlight, highlight_text, link });
         }
+        if has("pets") {
+            return pets(&gfx, &st, scale, args.last().filter(|a| a.ends_with(".png")).map_or("pets.png", |a| a.as_str()));
+        }
         st.colour(st.pal.dark, st.accent);
         if !st.cfg.status.names_keyboard(&[1, 2]) {
             st.keyboard = Default::default();
@@ -857,6 +860,33 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
     Ok(())
 }
 
+/// Snowball in every mood, on the glass of the bar.
+fn pets(gfx: &Rc<Gfx>, st: &State, scale: f32, to: &str) -> Result<()> {
+    use smooth_core::pet::{Around, Mood};
+    let a = Around::default();
+    let all = [
+        a,
+        Around { works: true, ..a },
+        Around { music: true, ..a },
+        Around { works: true, music: true, ..a },
+        Around { cheer: true, ..a },
+        Around { away: true, ..a },
+        Around { used: 85.0, ..a },
+        Around { used: 85.0, works: true, ..a },
+        Around { used: 95.0, ..a },
+        Around { used: 100.0, ..a },
+    ];
+    let (w, h) = (all.len() as f32 * 40.0 + 10.0, views::bar::PILL_H);
+    let (pw, ph) = ((w * scale).ceil() as u32, (h * scale).ceil() as u32);
+    let bgra = gfx.offscreen(pw, ph, scale, |p| {
+        p.fill(p.area(), 0.0, if st.pal.dark { rgb(0x1b1e29) } else { rgb(0xeef1f7) });
+        for (i, a) in all.into_iter().enumerate() {
+            views::pet::whole(p, &Mood::new(a), &st.pal, rect(10.0 + 40.0 * i as f32, 7.0, views::pet::W, views::pet::H));
+        }
+    })?;
+    os::image::save_png(std::path::Path::new(to), &Pixels { w: pw, h: ph, bgra })
+}
+
 fn new_version(newer: bool) -> Update {
     let own = Version::own();
     let item = |t: &str| Note::Item(t.into());
@@ -909,6 +939,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                 let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
                 p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
             }
+        }
+        if let Some((r, m)) = out.pet {
+            views::pet::whole(p, &m, &st.pal, r);
         }
         for (r, t, s) in out.marquee.iter().chain(&out.verse) {
             p.mirror(st.rtl);

@@ -7,6 +7,7 @@ pub mod marks;
 pub mod menu;
 pub mod note;
 pub mod offers;
+pub mod pet;
 pub mod phone;
 pub mod quick;
 pub mod settings;

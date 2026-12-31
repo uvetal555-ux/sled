@@ -106,6 +106,9 @@ pub enum Msg {
     Recent(Vec<(String, String)>),
     /// What an app offers.
     Offers(String, smooth_core::offers::Offers),
+    /// Claude Code has written something down, and whether it is at work.
+    Written,
+    Work(crate::lately::Work),
     /// See `errands.rs`.
     Errand(crate::errands::Done),
     /// The microphone could not be turned off.
